@@ -8,7 +8,7 @@ Namijenjeno studentima FER-a (Fakultet elektrotehnike i računarstva, Sveučili�
 
 ## Funkcionalnosti
 
-- **Uvoz FER rasporeda (.ics)**: .ics datoteka kalendara s FER weba uvozi se jednim klikom. Predavanja, laboratoriji i ostali termini postaju zauzeto vrijeme, a međuispiti i ispiti se nude kao obveze s predloženim brojem sati učenja; kolegiji se stvaraju sami. Ponovni uvoz zamjenjuje buduće termine i ažurira datume ispita bez duplikata.
+- **FER raspored preko poveznice ili .ics datoteke**: zalijepi poveznicu na svoj FER kalendar i StudyFlow ga sam osvježava pri svakom otvaranju (najviše jednom na sat), bez lozinke. Može i jednokratni uvoz .ics datoteke. Predavanja, laboratoriji i ostali termini postaju zauzeto vrijeme, a međuispiti i ispiti se nude kao obveze s predloženim brojem sati učenja; kolegiji se stvaraju sami. Ponovni uvoz zamjenjuje buduće termine i ažurira datume ispita bez duplikata.
 - **Unos obveza**: kolegiji, ispiti, kolokviji, zadaće i projekti s rokom, procjenom sati, prioritetom i opisom gradiva.
 - **Slobodno i zauzeto vrijeme na isti način**: u istom prozoru preklopnik „Slobodan sam / Zauzet sam”; oba su tjedni termini po danima (npr. pon 9–12 i 15–21) s brzim postavljanjem za radne dane, vikend ili sve dane. Zauzeto se oduzima od slobodnog. Jednokratno zauzeto (klik u kalendar, uvezeni FER termini) veže se uz točan datum.
 - **Pametno planiranje**: sati se raspoređuju ravnomjerno do dana prije roka i slažu u konkretne slobodne termine, u blokovima do 2 h uz izmjenu predmeta. Kad vremena nema dovoljno, prednost imaju hitnije obveze i one višeg prioriteta.
@@ -91,8 +91,10 @@ server/test/              testovi (node:test)
 | PUT/DELETE | `/api/unavailability/:id` |                                         |
 | GET    | `/api/sessions?from=&to=` | termini učenja u rasponu datuma           |
 | PATCH  | `/api/sessions/:id`     | `{ status: planned \| done \| missed }`; `missed` preslaže plan i vraća sljedeće termine |
-| POST   | `/api/import/ics/preview` | `{ ics }` → što će se uvesti (termini, kolegiji, ispiti) |
-| POST   | `/api/import/ics`       | uvoz; `exams: [{ uid, effort_hours }]` su ispiti za koje se planira učenje |
+| POST   | `/api/import/ics/preview` | `{ ics }` ili `{ url }` → što će se uvesti (termini, kolegiji, ispiti) |
+| POST   | `/api/import/ics`       | uvoz; `exams: [{ uid, effort_hours }]` su ispiti za koje se planira učenje; s `url` se sprema poveznica |
+| GET/DELETE | `/api/import/subscription` | spremljena poveznica i zadnje osvježavanje / prekid veze |
+| POST   | `/api/import/sync`      | osvježi s poveznice (`{ force: true }` odmah, inače najviše jednom na sat); novi ispiti se dodaju, odznačeni i izbrisani ne |
 | POST   | `/api/plan/replan`      | ručna preraspodjela                          |
 | GET    | `/api/progress`         | napredak i pripremljenost                    |
 

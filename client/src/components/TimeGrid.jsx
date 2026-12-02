@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { WEEKDAYS_SHORT, clipToDay, fromMinutes, nowTime, timeOf, toMinutes, todayISO, weekday } from '../dates.js';
-import { CATEGORY_LABELS } from './common.jsx';
+import { CATEGORY_LABELS, activityOf } from './common.jsx';
 
 const HOUR_PX = 52;
 
@@ -153,12 +153,12 @@ export default function TimeGrid({
             <button
               key={`s${s.id}`}
               className={`tg-session tg-${s.status}${box(range).height < 40 ? ' tg-compact' : ''}`}
-              style={{ ...box(range), '--course': s.color }}
+              style={{ ...box(range), '--course': activityOf(s.type).color }}
               onClick={(e) => {
                 e.stopPropagation();
                 onSessionClick(s);
               }}
-              title={`${s.course_name}: ${s.title} ${timeOf(s.start_at)}–${timeOf(s.end_at)}`}
+              title={`${activityOf(s.type).label} – ${s.course_name}: ${s.title} ${timeOf(s.start_at)}–${timeOf(s.end_at)}`}
             >
               <span className="tg-session-title">
                 {s.status === 'done' && '✓ '}

@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { api } from '../api.js';
+import { useApi } from '../useApi.js';
 import { formatDate, timeOf } from '../dates.js';
 import { CATEGORY_LABELS, Loading, TYPE_LABELS } from './common.jsx';
 import Modal from './Modal.jsx';
@@ -11,6 +12,8 @@ const COUNT_WORDS = {
   obveza: ['ostala obveza', 'ostalih obveza'],
   ostalo: ['ostali termin', 'ostalih termina'],
 };
+
+const SOURCES = { url: '🔗 Poveznica (osvježava se sama)', file: '📄 .ics datoteka' };
 
 /** 1 budući termin, 2–4 buduća termina, 5+ budućih termina */
 function futureEvents(n) {
@@ -26,14 +29,50 @@ function countLabel(category, n) {
   return `${n} ${n % 10 === 1 && n % 100 !== 11 ? one : many}`;
 }
 
-/** Uvoz rasporeda s FER-a iz .ics datoteke. */
-export default function ImportModal({ onChange, notify, onClose }) {
+function syncedLabel(at) {
+  if (!at) return 'još nije osvježeno';
+  return `zadnje osvježeno ${formatDate(at.slice(0, 10))} u ${timeOf(at)}`;
+}
+
+/** Kako student dobije poveznicu na svoj FER kalendar. */
+function LinkHelp() {
+  return (
+    <details className="link-help">
+      <summary>Kako dobiti poveznicu?</summary>
+      <ol>
+        <li>
+          Prijavi se na <strong>www.fer.unizg.hr</strong> i otvori svoj kalendar – isto mjesto s kojeg preuzimaš{' '}
+          <code>mycal.ics</code>.
+        </li>
+        <li>
+          Ako postoji opcija <em>Pretplata</em>, <em>iCal</em> ili <em>Izvoz kalendara</em>, kopiraj poveznicu koju
+          ponudi. Inače desnom tipkom miša klikni na poveznicu za preuzimanje .ics datoteke i odaberi{' '}
+          <em>Kopiraj adresu veze</em>.
+        </li>
+        <li>Zalijepi je ovdje i klikni „Pregledaj”.</li>
+      </ol>
+      <p className="muted small">
+        Lozinka ne treba. Poveznica daje samo raspored, a StudyFlow ga sam osvježava pri svakom otvaranju (najviše
+        jednom na sat). Ako poveznica radi samo dok si prijavljen, StudyFlow će javiti grešku – tada uvezi .ics datoteku.
+      </p>
+    </details>
+  );
+}
+
+/** Uvoz rasporeda s FER-a: poveznica za automatsko osvježavanje ili jednokratno .ics datoteka. */
+export default function ImportModal({ version, onChange, notify, onClose }) {
+  const subscription = useApi('/import/subscription', version);
+  const sub = subscription.data;
+  const [mode, setMode] = useState('url');
+  const [editing, setEditing] = useState(false); // nova poveznica iako veza postoji
+  const [url, setUrl] = useState('');
   const [ics, setIcs] = useState(null); // { name, text }
   const [preview, setPreview] = useState(null);
   const [chosen, setChosen] = useState({}); // uid -> { on, hours }
   const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(null); // greška dohvata, prikazana u prozoru
 
-  const source = () => ({ ics: ics?.text });
+  const source =() => (mode === 'url' ? { url } : { ics: ics?.text });
 
   const readFile = async (file) => {
     if (!file) return;
@@ -43,12 +82,14 @@ export default function ImportModal({ onChange, notify, onClose }) {
 
   const loadPreview = async () => {
     setBusy(true);
+    setError(null);
     try {
       const result = await api.post('/import/ics/preview', source());
       setPreview(result);
-      setChosen(Object.fromEntries(result.exams.map((e) => [e.uid, { on: true, hours: e.effort_hours }])));
+      // ispiti koje si prije odznačio ili izbrisao ostaju odznačeni
+      setChosen(Object.fromEntries(result.exams.map((e) => [e.uid, { on: !e.skipped, hours: e.effort_hours }])));
     } catch (e) {
-      notify(e.message, 'error');
+      setError(e.message);
     } finally {
       setBusy(false);
     }
@@ -64,10 +105,11 @@ export default function ImportModal({ onChange, notify, onClose }) {
       const parts = [`${result.blocks} termina s faksa`];
       if (result.created) parts.push(`${result.created} novih ispita`);
       if (result.updated) parts.push(`${result.updated} ažuriranih`);
+      const linked = mode === 'url' ? ' Raspored će se dalje sam osvježavati.' : '';
       notify(
         result.warnings.length
           ? `Uvezeno: ${parts.join(', ')}. Za ${result.warnings.length} ispit(a) nema dovoljno vremena – dodaj dostupnost.`
-          : `Uvezeno: ${parts.join(', ')}. Plan je složen oko predavanja.`,
+          : `Uvezeno: ${parts.join(', ')}. Plan je složen oko predavanja.${linked}`,
         result.warnings.length ? 'warn' : 'info',
       );
       onChange();
@@ -78,42 +120,159 @@ export default function ImportModal({ onChange, notify, onClose }) {
     }
   };
 
-  const canPreview = Boolean(ics);
+  const syncNow = async () => {
+    setBusy(true);
+    try {
+      const result = await api.post('/import/sync', { force: true });
+      const added = result.added.length ? ` Novi ispit: ${result.added.join(', ')}.` : '';
+      notify(`FER raspored osvježen: ${futureEvents(result.blocks)}.${added}`, added ? 'warn' : 'info');
+    } catch (e) {
+      notify(e.message, 'error');
+    } finally {
+      onChange(); // i greška se sprema uz vezu pa se prikaže
+      setBusy(false);
+    }
+  };
+
+  const unsubscribe = async () => {
+    if (!window.confirm('Prekinuti vezu s FER kalendarom? Već uvezeni termini i ispiti ostaju.')) return;
+    try {
+      await api.del('/import/subscription');
+      notify('Veza s FER kalendarom je prekinuta.');
+      onChange();
+    } catch (e) {
+      notify(e.message, 'error');
+    }
+  };
+
+  const canPreview = mode === 'url' ? url.trim().length > 0 : Boolean(ics);
+  const linked = Boolean(sub?.url) && !editing;
   const selected = Object.values(chosen).filter((c) => c.on).length;
 
+  if (!sub && !subscription.error) {
+    return (
+      <Modal title="Raspored s FER-a" onClose={onClose} size="wide">
+        <Loading />
+      </Modal>
+    );
+  }
+
   return (
-    <Modal title="Uvezi raspored s FER-a" onClose={onClose} size="wide">
+    <Modal title="Raspored s FER-a" onClose={onClose} size="wide">
       <div className="form">
         <p className="muted">
           Predavanja, laboratoriji i ispiti iz tvog FER kalendara postaju zauzeto vrijeme, a ispite možeš dodati kao
-          obveze za koje StudyFlow planira učenje. Ponovni uvoz samo osvježi promjene.
+          obveze za koje StudyFlow planira učenje.
         </p>
 
-        <label
-          className={ics ? 'dropzone has-file' : 'dropzone'}
-          onDragOver={(e) => e.preventDefault()}
-          onDrop={(e) => {
-            e.preventDefault();
-            readFile(e.dataTransfer.files[0]);
-          }}
-        >
-          <input type="file" accept=".ics,text/calendar" onChange={(e) => readFile(e.target.files[0])} />
-          <strong>{ics ? ics.name : 'Odaberi ili povuci .ics datoteku'}</strong>
-          <span className="muted small">Kalendar preuzet s FER weba (npr. mycal.ics)</span>
-        </label>
-
-        {!preview && (
-          <div className="modal-actions">
-            <button type="button" className="btn btn-ghost" onClick={onClose}>
-              Odustani
-            </button>
-            <button type="button" className="btn" disabled={!canPreview || busy} onClick={loadPreview}>
-              {busy ? 'Čitam…' : 'Pregledaj'}
-            </button>
-          </div>
+        {linked && !preview && (
+          <>
+            <div className={sub.error ? 'link-status has-error' : 'link-status'}>
+              <div className="link-status-text">
+                <strong>🔗 Povezano s FER kalendarom</strong>
+                <span className="muted small">Osvježava se samo pri otvaranju aplikacije · {syncedLabel(sub.synced_at)}</span>
+                {sub.error && <span className="error small">Zadnje osvježavanje nije uspjelo: {sub.error}</span>}
+              </div>
+              <button type="button" className="btn" disabled={busy} onClick={syncNow}>
+                {busy ? 'Osvježavam…' : '↻ Osvježi sada'}
+              </button>
+            </div>
+            <div className="modal-actions">
+              <button type="button" className="btn btn-ghost danger" onClick={unsubscribe}>
+                Prekini vezu
+              </button>
+              <span className="spacer" />
+              <button
+                type="button"
+                className="btn btn-ghost"
+                onClick={() => {
+                  setEditing(true);
+                  setMode('url');
+                  setUrl(sub.url);
+                }}
+              >
+                Promijeni poveznicu
+              </button>
+              <button type="button" className="btn btn-ghost" onClick={onClose}>
+                Zatvori
+              </button>
+            </div>
+          </>
         )}
 
-        {busy && !preview && <Loading />}
+        {!linked && !preview && (
+          <>
+            <div className="segmented" role="tablist" aria-label="Izvor rasporeda">
+              {Object.entries(SOURCES).map(([value, label]) => (
+                <button
+                  key={value}
+                  type="button"
+                  role="tab"
+                  aria-selected={mode === value}
+                  className={mode === value ? 'on on-free' : ''}
+                  onClick={() => {
+                    setMode(value);
+                    setError(null);
+                  }}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+
+            {mode === 'url' ? (
+              <div className="link-field">
+                <label>
+                  Poveznica na FER kalendar
+                  <input
+                    type="url"
+                    inputMode="url"
+                    placeholder="https://www.fer.unizg.hr/…"
+                    value={url}
+                    onChange={(e) => {
+                      setUrl(e.target.value);
+                      setError(null);
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' && canPreview && !busy) loadPreview();
+                    }}
+                    autoComplete="off"
+                    spellCheck="false"
+                  />
+                </label>
+                <LinkHelp />
+              </div>
+            ) : (
+              <label
+                className={ics ? 'dropzone has-file' : 'dropzone'}
+                onDragOver={(e) => e.preventDefault()}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  readFile(e.dataTransfer.files[0]);
+                }}
+              >
+                <input type="file" accept=".ics,text/calendar" onChange={(e) => readFile(e.target.files[0])} />
+                <strong>{ics ? ics.name : 'Odaberi ili povuci .ics datoteku'}</strong>
+                <span className="muted small">Jednokratni uvoz – za promjene je treba ponovo preuzeti s FER weba</span>
+              </label>
+            )}
+
+            {error && (
+              <p className="error" role="alert">
+                {error}
+              </p>
+            )}
+
+            <div className="modal-actions">
+              <button type="button" className="btn btn-ghost" onClick={editing ? () => setEditing(false) : onClose}>
+                Odustani
+              </button>
+              <button type="button" className="btn" disabled={!canPreview || busy} onClick={loadPreview}>
+                {busy ? (mode === 'url' ? 'Dohvaćam…' : 'Čitam…') : 'Pregledaj'}
+              </button>
+            </div>
+          </>
+        )}
 
         {preview && (
           <>
@@ -173,13 +332,21 @@ export default function ImportModal({ onChange, notify, onClose }) {
                 })}
               </ul>
             )}
+            {mode === 'url' && (
+              <p className="muted small">
+                Novi ispiti koji se kasnije pojave u FER kalendaru dodaju se sami, s predloženim brojem sati.
+                Odznačeni ispiti se ne dodaju.
+              </p>
+            )}
 
             <div className="modal-actions">
               <button type="button" className="btn btn-ghost" onClick={() => setPreview(null)}>
                 Natrag
               </button>
               <button type="button" className="btn" disabled={busy} onClick={runImport}>
-                {busy ? 'Uvozim…' : selected ? `Uvezi (${selected} ispita)` : 'Uvezi samo raspored'}
+                {busy
+                  ? 'Uvozim…'
+                  : `${selected ? `Uvezi (${selected} ispita)` : 'Uvezi samo raspored'}${mode === 'url' ? ' i poveži' : ''}`}
               </button>
             </div>
           </>

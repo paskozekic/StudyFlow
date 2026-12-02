@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { api } from '../api.js';
 import { useApi } from '../useApi.js';
 import { addDays, formatHours, todayISO } from '../dates.js';
-import { Loading, PRIORITY_LABELS, TYPE_LABELS } from './common.jsx';
+import { Loading, PRIORITY_LABELS, TYPE_LABELS, activityOf } from './common.jsx';
 import Modal from './Modal.jsx';
 
 export const COLORS = ['#2E75B6', '#ED7D31', '#70AD47', '#7B4FB8', '#C0392B', '#1F4E79', '#D4A017', '#16A085'];
@@ -117,7 +117,7 @@ function ObligationForm({ courses, obligation, dueDate, onChange, notify, onClos
           <select {...field('type')}>
             {Object.entries(TYPE_LABELS).map(([value, label]) => (
               <option key={value} value={value}>
-                {label}
+                {label} – {activityOf(value).label.toLowerCase()}
               </option>
             ))}
           </select>

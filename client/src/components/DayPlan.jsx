@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useApi } from '../useApi.js';
 import { formatHours, timeOf, todayISO } from '../dates.js';
 import { setSessionStatus } from '../sessionActions.js';
-import { CATEGORY_LABELS, CourseDot, Loading, TYPE_LABELS } from './common.jsx';
+import { CATEGORY_LABELS, CourseDot, Loading, TYPE_LABELS, activityOf } from './common.jsx';
 
 /** Rokovi, zauzeto vrijeme i termini učenja za jedan dan; termine označavaš ovdje. */
 export default function DayPlan({ date, version, onChange, notify, open }) {
@@ -78,6 +78,9 @@ export default function DayPlan({ date, version, onChange, notify, open }) {
                       {s.title}
                     </span>
                     <span className="muted small">
+                      <span className="activity-tag" style={{ '--activity': activityOf(s.type).color }}>
+                        {activityOf(s.type).label}
+                      </span>{' '}
                       {s.course_name} · {formatHours(s.hours)}
                       {s.status === 'missed' && ' · nisi stigao, preslagano'}
                     </span>

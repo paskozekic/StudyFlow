@@ -5,7 +5,7 @@ import { createApp } from '../src/app.js';
 import { createTestDb } from '../testing/testDb.js';
 
 // Isti oblik kao kalendar koji izvozi FER.
-const FER_ICS = [
+export const FER_ICS = [
   'BEGIN:VCALENDAR',
   'VERSION:2.0',
   'PRODID:-//QUILTCMS//NONSGML v1.0//EN',

@@ -6,7 +6,7 @@ import { addDays, diffDays, isISODate, weekday } from './dates.js';
 import { isDateTime, isTime, toMinutes } from './freeTime.js';
 import { ImportError, createImportService } from './importService.js';
 
-const OBLIGATION_TYPES = ['ispit', 'kolokvij', 'zadaca', 'projekt'];
+const OBLIGATION_TYPES = ['ispit', 'kolokvij', 'zadaca', 'laboratorij', 'projekt', 'seminar', 'ostalo'];
 const SESSION_STATUSES = ['planned', 'done', 'missed'];
 const UNAVAILABILITY_CATEGORIES = ['predavanje', 'laboratorij', 'ispit', 'posao', 'obveza', 'pauza', 'put', 'ostalo'];
 const MAX_REPEAT_DAYS = 366;
@@ -104,7 +104,7 @@ function parseUnavailability(body) {
 
 export function createApp(db, options = {}) {
   const planner = createPlanService(db, options);
-  const importer = createImportService(db, planner);
+  const importer = createImportService(db, planner, { fetchText: options.fetchText });
   const app = express();
   app.use(express.json({ limit: '6mb' })); // .ics raspored cijele godine
 
@@ -140,6 +140,7 @@ export function createApp(db, options = {}) {
       'DELETE FROM study_sessions WHERE obligation_id IN (SELECT id FROM obligations WHERE course_id = $1)',
       [id],
     );
+    await importer.skipObligations('course_id = $1', [id]);
     await db.query('DELETE FROM obligations WHERE course_id = $1', [id]);
     const { rowCount } = await db.query('DELETE FROM courses WHERE id = $1', [id]);
     if (!rowCount) throw new HttpError(404, 'Kolegij nije pronađen');
@@ -190,6 +191,7 @@ export function createApp(db, options = {}) {
 
   api.delete('/obligations/:id', async (req, res) => {
     const id = parseId(req.params.id);
+    await importer.skipObligations('id = $1', [id]);
     await db.query('DELETE FROM study_sessions WHERE obligation_id = $1', [id]);
     const { rowCount } = await db.query('DELETE FROM obligations WHERE id = $1', [id]);
     if (!rowCount) throw new HttpError(404, 'Obveza nije pronađena');
@@ -316,6 +318,20 @@ export function createApp(db, options = {}) {
 
   api.post('/import/ics', async (req, res) => {
     res.json(await importer.run(req.body ?? {}));
+  });
+
+  // Pretplata na FER kalendar preko poveznice: osvježava se sama pri otvaranju aplikacije.
+  api.get('/import/subscription', async (_req, res) => {
+    res.json(await importer.subscription());
+  });
+
+  api.delete('/import/subscription', async (_req, res) => {
+    await importer.unsubscribe();
+    res.status(204).end();
+  });
+
+  api.post('/import/sync', async (req, res) => {
+    res.json(await importer.sync({ force: req.body?.force === true }));
   });
 
   api.post('/plan/replan', async (_req, res) => {

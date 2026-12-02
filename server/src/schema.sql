@@ -51,3 +51,8 @@ CREATE TABLE IF NOT EXISTS study_sessions (
   hours REAL NOT NULL,
   status TEXT NOT NULL DEFAULT 'planned'
 );
+-- Postavke aplikacije kao ključ i vrijednost, npr. poveznica na FER kalendar.
+CREATE TABLE IF NOT EXISTS settings (
+  key TEXT PRIMARY KEY,
+  value TEXT
+);

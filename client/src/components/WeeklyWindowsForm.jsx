@@ -45,6 +45,15 @@ function nextRange(ranges) {
   return { start_time: fromMinutes(start), end_time: fromMinutes(Math.min(start + 120, 23 * 60 + 30)) };
 }
 
+/** Klik bilo gdje na vrijeme otvara birač sata (gdje ga preglednik podržava). */
+function openPicker(e) {
+  try {
+    e.currentTarget.showPicker?.();
+  } catch {
+    // preglednik ne dopušta – vrijeme se i dalje može upisati
+  }
+}
+
 /** Popis termina od–do s dodavanjem i brisanjem. */
 function RangeList({ ranges, onChange, label, emptyText }) {
   const set = (i, key, value) => onChange(ranges.map((r, j) => (j === i ? { ...r, [key]: value } : r)));
@@ -58,21 +67,23 @@ function RangeList({ ranges, onChange, label, emptyText }) {
             step="1800"
             value={r.start_time}
             onChange={(e) => set(i, 'start_time', e.target.value)}
+            onClick={openPicker}
             aria-label={`${label} od`}
             required
           />
-          <span aria-hidden="true">–</span>
+          <span className="range-dash" aria-hidden="true">–</span>
           <input
             type="time"
             step="1800"
             value={r.end_time}
             onChange={(e) => set(i, 'end_time', e.target.value)}
+            onClick={openPicker}
             aria-label={`${label} do`}
             required
           />
           <button
             type="button"
-            className="icon-btn small"
+            className="range-remove"
             onClick={() => onChange(ranges.filter((_, j) => j !== i))}
             aria-label="Ukloni termin"
           >
@@ -80,7 +91,7 @@ function RangeList({ ranges, onChange, label, emptyText }) {
           </button>
         </span>
       ))}
-      <button type="button" className="btn btn-ghost small" onClick={() => onChange([...ranges, nextRange(ranges)])}>
+      <button type="button" className="range-add" onClick={() => onChange([...ranges, nextRange(ranges)])}>
         + termin
       </button>
     </div>

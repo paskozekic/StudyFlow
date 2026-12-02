@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import Calendar from './components/Calendar.jsx';
 import DayModal from './components/DayModal.jsx';
 import ObligationModal from './components/ObligationModal.jsx';
@@ -23,6 +23,8 @@ const MODALS = {
   import: ImportModal,
 };
 
+let syncStarted = false;
+
 const MENU = [
   { type: 'import', label: 'FER raspored', icon: '⇩' },
   { type: 'obligations', label: 'Obveze', icon: '☰' },
@@ -35,7 +37,6 @@ export default function App() {
   const [version, setVersion] = useState(0);
   const [stack, setStack] = useState([]); // otvoreni prozori, zadnji je na vrhu
   const [notice, setNotice] = useState(null);
-  const [replanning, setReplanning] = useState(false);
 
   const changed = () => setVersion((v) => v + 1);
   const open = (type, props = {}) => setStack((s) => [...s, { id: Date.now() + Math.random(), type, props }]);
@@ -46,21 +47,19 @@ export default function App() {
     setTimeout(() => setNotice((n) => (n?.text === text ? null : n)), 4000);
   };
 
-  const replan = async () => {
-    setReplanning(true);
-    try {
-      const { warnings } = await api.post('/plan/replan');
-      notify(
-        warnings.length ? `Plan je preraspodijeljen. Za ${warnings.length} obvez(e) nema dovoljno vremena.` : 'Plan je preraspodijeljen.',
-        warnings.length ? 'warn' : 'info',
-      );
-      changed();
-    } catch (e) {
-      notify(e.message, 'error');
-    } finally {
-      setReplanning(false);
-    }
-  };
+  // Pri otvaranju aplikacije osvježi FER raspored s poveznice (server preskače ako je svjež).
+  useEffect(() => {
+    if (syncStarted) return; // samo jednom po učitavanju stranice
+    syncStarted = true;
+    api
+      .post('/import/sync')
+      .then((result) => {
+        if (result.status !== 'synced') return;
+        changed();
+        if (result.added.length) notify(`FER raspored osvježen. Novi ispit: ${result.added.join(', ')}`, 'warn');
+      })
+      .catch((e) => notify(`FER raspored se nije osvježio: ${e.message}`, 'warn'));
+  }, []);
 
   return (
     <div className="app">
@@ -82,10 +81,6 @@ export default function App() {
               <span className="tool-label">{m.label}</span>
             </button>
           ))}
-          <button className="tool tool-replan" onClick={replan} disabled={replanning} title="Preraspodijeli plan">
-            <span className="tool-icon" aria-hidden="true">↻</span>
-            <span className="tool-label">Preraspodijeli</span>
-          </button>
         </nav>
       </header>
 

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { formatDate, formatHours, timeOf, todayISO } from '../dates.js';
 import { setSessionStatus } from '../sessionActions.js';
-import { CourseDot } from './common.jsx';
+import { CourseDot, activityOf } from './common.jsx';
 import Modal from './Modal.jsx';
 
 const STATUS_TEXT = { planned: 'Planirano', done: 'Odrađeno', missed: 'Nisi stigao – preslagano' };
@@ -21,7 +21,10 @@ export default function SessionModal({ session: s, onChange, notify, onClose }) 
     <Modal title={s.title} onClose={onClose}>
       <p className="session-meta">
         <CourseDot color={s.color} />
-        {s.course_name}
+        {s.course_name}{' '}
+        <span className="activity-tag" style={{ '--activity': activityOf(s.type).color }}>
+          {activityOf(s.type).label}
+        </span>
       </p>
       <p>
         <strong>{formatDate(s.date, { withWeekday: true })}</strong>

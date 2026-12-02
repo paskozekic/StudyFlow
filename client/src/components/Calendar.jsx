@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useApi } from '../useApi.js';
 import { WEEKDAYS_SHORT, addDays, formatDate, formatHours, mondayOf, timeOf, todayISO, weekday } from '../dates.js';
-import { ErrorMessage } from './common.jsx';
+import { ErrorMessage, activityOf } from './common.jsx';
 import DayPlan from './DayPlan.jsx';
 import TimeGrid from './TimeGrid.jsx';
 
@@ -96,7 +96,7 @@ export default function Calendar({ version, onDayClick, onChange, notify, open }
       .map((s) => ({
         key: `s${s.id}`,
         done: s.status === 'done',
-        color: s.color,
+        color: activityOf(s.type).color,
         time: timeOf(s.start_at),
         text: s.course_name,
         hours: s.hours,
@@ -157,6 +157,8 @@ export default function Calendar({ version, onDayClick, onChange, notify, open }
       </div>
 
       {error && <ErrorMessage error={error} />}
+
+      <Legend sessions={sessions.data ?? []} />
 
       {obligations.data?.length === 0 && (
         <div className="welcome">
@@ -237,6 +239,26 @@ export default function Calendar({ version, onDayClick, onChange, notify, open }
         </div>
       )}
     </section>
+  );
+}
+
+/** Legenda aktivnosti koje su u prikazanom razdoblju. Zauzeto je uvijek sivo. */
+function Legend({ sessions }) {
+  const activities = new Map(sessions.map((s) => [activityOf(s.type).label, activityOf(s.type).color]));
+  if (!activities.size) return null;
+  return (
+    <div className="legend" aria-label="Legenda boja">
+      {[...activities].map(([label, color]) => (
+        <span key={label} className="legend-item">
+          <span className="legend-swatch" style={{ '--swatch': color }} />
+          {label}
+        </span>
+      ))}
+      <span className="legend-item">
+        <span className="legend-swatch legend-busy" />
+        Zauzeto
+      </span>
+    </div>
   );
 }
 

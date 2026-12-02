@@ -1,0 +1,14 @@
+---
+description: Prevent Croatian diacritic/UTF-8 corruption when editing files on Windows
+alwaysApply: true
+---
+
+# Croatian UTF-8 on Windows (mandatory)
+
+StudyFlow UI copy, API messages and comments are Croatian. File writes on Windows can corrupt UTF-8.
+
+- Write proper characters (`č`, `ć`, `š`, `ž`, `đ`), never ASCII fallbacks like `Ucitavanje`.
+- Write files with an editor tool or explicit UTF-8, not shell redirection.
+- Windows PowerShell 5.1 needs `-Encoding UTF8` when reading or writing these files.
+- Before finishing, check touched files for U+FFFD and mojibake, and fix it yourself.
+- Do not trust console output alone: it can look wrong while the file is correct.

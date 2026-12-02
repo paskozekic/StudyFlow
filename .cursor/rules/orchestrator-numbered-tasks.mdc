@@ -1,0 +1,10 @@
+---
+description: Orchestrator workflow for numbered user task lists
+alwaysApply: true
+---
+
+# Numbered task lists
+
+If the user's message contains a numbered task list, read and follow
+`.agents/skills/orchestrator-first-multi-agent-workflow/SKILL.md` before searching or coding.
+One task at a time, with a review before the next one.

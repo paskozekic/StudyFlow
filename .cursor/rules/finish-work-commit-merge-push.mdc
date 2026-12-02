@@ -1,0 +1,13 @@
+---
+description: Finish-work flow (GOTOVO) - test, build, commit, push, handoff.
+alwaysApply: true
+---
+
+# Finish work (GOTOVO)
+
+When the user says **GOTOVO** or **Gotov sam s ovim radom**, read and follow
+`.agents/skills/finish-work-commit-merge-push/SKILL.md`, in order.
+
+- Do not push with failing tests or a failing build.
+- Never force-push, and never commit secrets, `.claude/` or `local/`.
+- No AI attribution lines in commits or PRs.

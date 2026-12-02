@@ -1,0 +1,24 @@
+---
+description: Clarifying questions restate user intent and give detailed answer options
+alwaysApply: true
+---
+
+# Detailed clarifying questions (mandatory)
+
+When requirements are unclear, ask before implementing, in Croatian:
+
+1. **Restate what the user said** in full sentences.
+2. **Ask what you need to know** and explain why the answer changes the implementation.
+3. **Offer answer options as complete sentences** that describe the concrete outcome.
+
+Never use short labels alone (`a) FE`, `b) BE`) or assume the user remembers earlier shorthand.
+
+```markdown
+**Pitanje N.** Ti si rekao: ...
+Trebam znati: ... jer o tome ovisi ...
+
+Odgovori jednom od ovih opcija (ili napiši svoju):
+
+1. ...
+2. ...
+```

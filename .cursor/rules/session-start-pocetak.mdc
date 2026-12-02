@@ -1,0 +1,9 @@
+---
+description: Session start when user says POCETAK - read handoff and git state before continuing StudyFlow work.
+alwaysApply: true
+---
+
+# Session start (POCETAK)
+
+When the user says **POCETAK**, read and follow `.agents/skills/session-start-pocetak/SKILL.md` before anything else.
+Do not skip it because the context already seems clear.

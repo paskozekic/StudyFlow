@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { api } from '../api.js';
 import { useApi } from '../useApi.js';
+import { plural } from '../dates.js';
 import { Loading } from './common.jsx';
 import { COLORS } from './ObligationModal.jsx';
 import Modal from './Modal.jsx';
@@ -35,7 +36,7 @@ export default function CoursesModal({ version, onChange, notify, onClose }) {
   const remove = async (course) => {
     const count = (obligations.data ?? []).filter((o) => o.course_id === course.id).length;
     const message = count
-      ? `Obrisati kolegij „${course.name}” i ${count} povezan(ih) obvez(a)?`
+      ? `Obrisati kolegij „${course.name}” i ${plural(count, 'povezanu obvezu', 'povezane obveze', 'povezanih obveza')}?`
       : `Obrisati kolegij „${course.name}”?`;
     if (!window.confirm(message)) return;
     try {

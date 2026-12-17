@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { api } from '../api.js';
-import { WEEKDAYS_SHORT, addDays, formatHours, timeOf, todayISO, toMinutes, weekday } from '../dates.js';
+import { WEEKDAYS_SHORT, addDays, formatHours, plural, timeOf, todayISO, toMinutes, weekday } from '../dates.js';
 import { CATEGORY_LABELS } from './common.jsx';
 
 const WEEK_ORDER = [1, 2, 3, 4, 5, 6, 0];
@@ -38,7 +38,7 @@ function repeatDates(from, until, days) {
   return out;
 }
 
-/** Vrijeme kad ne možeš učiti: predavanje, posao, put… Može se ponavljati po danima u tjednu. */
+/** Vrijeme u kojem nije moguće učiti: predavanje, posao, put… Može se ponavljati po danima u tjednu. */
 export function UnavailabilityForm({ block, date, time, onChange, notify, onClose }) {
   const [draft, setDraft] = useState(() => draftFrom(block, date, time));
   const [repeat, setRepeat] = useState(null); // { weekdays, until }
@@ -77,10 +77,10 @@ export function UnavailabilityForm({ block, date, time, onChange, notify, onClos
       const lacking = result.warnings?.length;
       notify(
         lacking
-          ? `Spremljeno. Za ${lacking} obvez(e) sada nema dovoljno vremena do roka.`
+          ? `Spremljeno, ali nema dovoljno vremena do roka za ${plural(lacking, 'obvezu', 'obveze', 'obveza')}.`
           : block
-            ? 'Spremljeno – plan je preslagan.'
-            : `Spremljeno (${result.created}) – plan je preslagan oko toga.`,
+            ? 'Spremljeno. Plan učenja je preraspoređen.'
+            : `Spremljeno (${result.created}). Plan učenja je preraspoređen.`,
         lacking ? 'warn' : 'info',
       );
       onChange();
@@ -94,7 +94,7 @@ export function UnavailabilityForm({ block, date, time, onChange, notify, onClos
   const remove = async () => {
     try {
       await api.del(`/unavailability/${block.id}`);
-      notify('Obrisano – to vrijeme je opet slobodno za učenje.');
+      notify('Obrisano. Vrijeme je ponovno dostupno za učenje.');
       onChange();
       onClose();
     } catch (err) {
@@ -108,7 +108,7 @@ export function UnavailabilityForm({ block, date, time, onChange, notify, onClos
     <form className="form" onSubmit={save}>
         <div className="form-row">
           <label>
-            Što je?
+            Vrsta zauzeća
             <select value={draft.category} onChange={set('category')}>
               {Object.entries(CATEGORY_LABELS).map(([value, label]) => (
                 <option key={value} value={value}>
@@ -121,7 +121,7 @@ export function UnavailabilityForm({ block, date, time, onChange, notify, onClos
             <span>
               Opis <span className="muted">(neobavezno)</span>
             </span>
-            <input value={draft.note} onChange={set('note')} placeholder="npr. Anatomija – vježbe" />
+            <input value={draft.note} onChange={set('note')} placeholder="npr. Matematika – vježbe" />
           </label>
         </div>
 
@@ -176,7 +176,7 @@ export function UnavailabilityForm({ block, date, time, onChange, notify, onClos
                     onChange={(e) => setRepeat({ ...repeat, until: e.target.value })}
                   />
                 </label>
-                {dates.length > 0 && <p className="muted small">Spremit će se {dates.length} zasebnih unosa.</p>}
+                {dates.length > 0 && <p className="muted small">Broj unosa koji će se spremiti: {dates.length}.</p>}
               </>
             )}
           </div>
@@ -195,11 +195,8 @@ export function UnavailabilityForm({ block, date, time, onChange, notify, onClos
             </button>
           )}
           <span className="spacer" />
-          <button type="button" className="btn btn-ghost" onClick={onClose}>
-            Odustani
-          </button>
           <button className="btn" disabled={saving || Boolean(problem)}>
-            {saving ? 'Spremam…' : repeat ? `Spremi (${dates.length})` : 'Spremi'}
+            {saving ? 'Spremanje…' : repeat ? `Spremi (${dates.length})` : 'Spremi'}
           </button>
         </div>
     </form>

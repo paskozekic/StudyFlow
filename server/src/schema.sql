@@ -51,6 +51,31 @@ CREATE TABLE IF NOT EXISTS study_sessions (
   hours REAL NOT NULL,
   status TEXT NOT NULL DEFAULT 'planned'
 );
+-- Osvrti na kolegij: koliko je trebalo učiti za ispit, kolokvij ili labos i treba li se pripremati.
+-- topic je 'opcenito' ili vrsta obveze, preparation 'ne', 'malo' ili 'da', difficulty od 1 do 5.
+CREATE TABLE IF NOT EXISTS reviews (
+  id SERIAL PRIMARY KEY,
+  course_id INTEGER NOT NULL REFERENCES courses(id) ON DELETE CASCADE,
+  author TEXT,
+  topic TEXT NOT NULL DEFAULT 'opcenito',
+  title TEXT,
+  hours REAL,
+  difficulty INTEGER,
+  preparation TEXT,
+  comment TEXT,
+  created_at TEXT NOT NULL
+);
+-- Podaci o kolegiju u osvrtu: broj domaćih zadaća i labosa sa satima pripreme za svaku te
+-- priprema za predavanja ('ne', 'malo' ili 'da', uz sate tjedno).
+-- Dodaju se i bazama u kojima tablica već postoji.
+ALTER TABLE reviews ADD COLUMN IF NOT EXISTS homework_count INTEGER;
+ALTER TABLE reviews ADD COLUMN IF NOT EXISTS homework_hours REAL;
+ALTER TABLE reviews ADD COLUMN IF NOT EXISTS lab_count INTEGER;
+ALTER TABLE reviews ADD COLUMN IF NOT EXISTS lab_hours REAL;
+ALTER TABLE reviews ADD COLUMN IF NOT EXISTS lecture_prep TEXT;
+ALTER TABLE reviews ADD COLUMN IF NOT EXISTS lecture_hours REAL;
+-- Pojedinačno ocijenjene zadaće i labosi kao JSON popis s vrstom, nazivom, satima i težinom.
+ALTER TABLE reviews ADD COLUMN IF NOT EXISTS items TEXT;
 -- Postavke aplikacije kao ključ i vrijednost, npr. poveznica na FER kalendar.
 CREATE TABLE IF NOT EXISTS settings (
   key TEXT PRIMARY KEY,

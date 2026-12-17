@@ -1,24 +1,29 @@
 import { useState } from 'react';
 import { api } from '../api.js';
 import { useApi } from '../useApi.js';
-import { addDays, formatHours, todayISO } from '../dates.js';
+import { addDays, formatHours, plural, todayISO } from '../dates.js';
 import { Loading, PRIORITY_LABELS, TYPE_LABELS, activityOf } from './common.jsx';
 import Modal from './Modal.jsx';
 
 export const COLORS = ['#2E75B6', '#ED7D31', '#70AD47', '#7B4FB8', '#C0392B', '#1F4E79', '#D4A017', '#16A085'];
 const NEW_COURSE = 'new';
+const formatNumber = (n) => String(n).replace('.', ',');
 
 export default function ObligationModal({ obligation, dueDate, version, onChange, notify, onClose }) {
   const courses = useApi('/courses', version);
+  const profile = useApi('/profile', version);
+  const estimates = useApi('/estimates', version);
   const editing = Boolean(obligation);
 
   return (
     <Modal title={editing ? 'Uredi obvezu' : 'Nova obveza'} onClose={onClose}>
-      {!courses.data ? (
+      {!courses.data || (profile.loading && !profile.data) || (estimates.loading && !estimates.data) ? (
         <Loading />
       ) : (
         <ObligationForm
           courses={courses.data}
+          typePrefs={profile.data?.profile.types ?? {}}
+          estimates={estimates.data?.courses ?? []}
           obligation={obligation}
           dueDate={dueDate}
           onChange={onChange}
@@ -30,8 +35,11 @@ export default function ObligationModal({ obligation, dueDate, version, onChange
   );
 }
 
-function ObligationForm({ courses, obligation, dueDate, onChange, notify, onClose }) {
+function ObligationForm({ courses, typePrefs, estimates, obligation, dueDate, onChange, notify, onClose }) {
   const today = todayISO();
+  const estimateFor = (courseId, type) => estimates.find((e) => e.course_id === Number(courseId))?.types[type] ?? null;
+  // Sati iz profila za tu vrstu imaju prednost, zatim procjena po ECTS-u i osvrtima.
+  const suggested = (courseId, type) => typePrefs[type]?.hours ?? estimateFor(courseId, type)?.hours ?? 10;
   const [form, setForm] = useState(() =>
     obligation
       ? { ...obligation, material: obligation.material ?? '' }
@@ -40,7 +48,7 @@ function ObligationForm({ courses, obligation, dueDate, onChange, notify, onClos
           title: '',
           type: 'ispit',
           due_date: dueDate ?? addDays(today, 14),
-          effort_hours: 10,
+          effort_hours: suggested(courses[0]?.id, 'ispit'),
           priority: 2,
           material: '',
         },
@@ -49,10 +57,21 @@ function ObligationForm({ courses, obligation, dueDate, onChange, notify, onClos
   const [saving, setSaving] = useState(false);
   const [showMore] = useState(() => Boolean(obligation && (obligation.priority !== 2 || obligation.material)));
 
+  const [hoursTouched, setHoursTouched] = useState(Boolean(obligation));
+
   const field = (key) => ({
     value: form[key],
     onChange: (e) => setForm({ ...form, [key]: e.target.value }),
   });
+
+  // nova obveza dobiva predložene sate za kolegij i vrstu, dok ih student sam ne upiše
+  const change = (patch) => {
+    const next = { ...form, ...patch };
+    setForm(hoursTouched ? next : { ...next, effort_hours: suggested(next.course_id, next.type) });
+  };
+
+  const estimate = form.course_id === NEW_COURSE ? null : estimateFor(form.course_id, form.type);
+  const course = estimates.find((e) => e.course_id === Number(form.course_id));
 
   const save = async (e) => {
     e.preventDefault();
@@ -70,8 +89,8 @@ function ObligationForm({ courses, obligation, dueDate, onChange, notify, onClos
       const warning = result.warnings.find((w) => w.obligation_id === result.obligation.id);
       notify(
         warning
-          ? `Spremljeno, ali do roka nedostaje ${formatHours(warning.unscheduled_hours)} vremena za učenje.`
-          : 'Spremljeno – plan je ažuriran.',
+          ? `Spremljeno, ali do roka nedostaje ${formatHours(warning.unscheduled_hours)} slobodnog vremena.`
+          : 'Spremljeno. Plan učenja je ažuriran.',
         warning ? 'warn' : 'info',
       );
       onChange();
@@ -96,14 +115,14 @@ function ObligationForm({ courses, obligation, dueDate, onChange, notify, onClos
   return (
     <form className="form" onSubmit={save}>
       <label>
-        Što učiš?
+        Naziv obveze
         <input {...field('title')} placeholder="npr. Prvi kolokvij" required autoFocus />
       </label>
 
       <div className="form-row">
         <label>
           Kolegij
-          <select {...field('course_id')}>
+          <select value={form.course_id} onChange={(e) => change({ course_id: e.target.value })}>
             {courses.map((c) => (
               <option key={c.id} value={c.id}>
                 {c.name}
@@ -113,8 +132,8 @@ function ObligationForm({ courses, obligation, dueDate, onChange, notify, onClos
           </select>
         </label>
         <label>
-          Vrsta
-          <select {...field('type')}>
+          Vrsta obveze
+          <select value={form.type} onChange={(e) => change({ type: e.target.value })}>
             {Object.entries(TYPE_LABELS).map(([value, label]) => (
               <option key={value} value={value}>
                 {label} – {activityOf(value).label.toLowerCase()}
@@ -148,13 +167,54 @@ function ObligationForm({ courses, obligation, dueDate, onChange, notify, onClos
           <input type="date" {...field('due_date')} min={obligation ? undefined : today} required />
         </label>
         <label>
-          Koliko sati učenja?
-          <input type="number" min="0.5" max="500" step="0.5" {...field('effort_hours')} required />
+          Procijenjeno vrijeme učenja (h)
+          <input
+            type="number"
+            min="0.5"
+            max="500"
+            step="0.5"
+            value={form.effort_hours}
+            onChange={(e) => {
+              setHoursTouched(true);
+              setForm({ ...form, effort_hours: e.target.value });
+            }}
+            required
+          />
         </label>
       </div>
+      {estimate && (
+        <p className="review-hint">
+          <span>
+            Procjena: oko {formatHours(estimate.hours)}
+            {' ('}
+            {[
+              estimate.ects_hours !== null &&
+                `${formatNumber(course.ects)} ECTS ≈ ${formatHours(course.self_study_hours)} samostalnog rada` +
+                  (estimate.review_count > 0 ? `, po ECTS-u ${formatHours(estimate.ects_hours)}` : ''),
+              estimate.review_count > 0 &&
+                `${estimate.ects_hours !== null ? 'korigirano prema' : 'prema'} ${plural(estimate.review_count, 'osvrtu', 'osvrta', 'osvrta')}`,
+            ]
+              .filter(Boolean)
+              .join(', ')}
+            {')'}
+          </span>
+          {Number(form.effort_hours) !== estimate.hours && (
+            <button
+              type="button"
+              className="btn btn-ghost small"
+              onClick={() => {
+                setHoursTouched(true);
+                setForm({ ...form, effort_hours: estimate.hours });
+              }}
+            >
+              Koristi
+            </button>
+          )}
+        </p>
+      )}
 
       <details className="more" open={showMore}>
-        <summary>Više opcija</summary>
+        <summary>Dodatne postavke</summary>
         <label>
           Prioritet
           <select {...field('priority')}>
@@ -178,11 +238,8 @@ function ObligationForm({ courses, obligation, dueDate, onChange, notify, onClos
           </button>
         )}
         <span className="spacer" />
-        <button type="button" className="btn btn-ghost" onClick={onClose}>
-          Odustani
-        </button>
         <button className="btn" disabled={saving}>
-          {saving ? 'Spremam…' : obligation ? 'Spremi' : 'Dodaj'}
+          {saving ? 'Spremanje…' : obligation ? 'Spremi' : 'Dodaj'}
         </button>
       </div>
     </form>

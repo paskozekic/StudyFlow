@@ -4,9 +4,9 @@ import { setSessionStatus } from '../sessionActions.js';
 import { CourseDot, activityOf } from './common.jsx';
 import Modal from './Modal.jsx';
 
-const STATUS_TEXT = { planned: 'Planirano', done: 'Odrađeno', missed: 'Nisi stigao – preslagano' };
+const STATUS_TEXT = { planned: 'Planirano', done: 'Odrađeno', missed: 'Nije odrađeno – preraspoređeno' };
 
-/** Jedan termin učenja: odradio sam / nisam stigao. */
+/** Jedan termin učenja: odrađeno ili nije odrađeno. */
 export default function SessionModal({ session: s, onChange, notify, onClose }) {
   const [busy, setBusy] = useState(false);
   const canMark = s.date <= todayISO();
@@ -34,14 +34,14 @@ export default function SessionModal({ session: s, onChange, notify, onClose }) 
       <p className="muted small">{STATUS_TEXT[s.status]}</p>
 
       <div className="modal-actions">
-        {!canMark && <span className="muted small">Termin možeš označiti kad dođe njegov dan.</span>}
+        {!canMark && <span className="muted small">Termin je moguće označiti na dan učenja.</span>}
         {canMark && s.status === 'planned' && (
           <>
             <button className="btn btn-ghost" disabled={busy} onClick={() => set('missed')}>
-              ✗ Nisam stigao
+              ✗ Nije odrađeno
             </button>
             <button className="btn btn-ok" disabled={busy} onClick={() => set('done')}>
-              ✓ Odradio sam
+              ✓ Odrađeno
             </button>
           </>
         )}
@@ -52,7 +52,7 @@ export default function SessionModal({ session: s, onChange, notify, onClose }) 
         )}
         {s.status === 'missed' && (
           <button className="btn btn-ok" disabled={busy} onClick={() => set('done')}>
-            Ipak sam odradio
+            Označi kao odrađeno
           </button>
         )}
       </div>

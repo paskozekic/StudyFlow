@@ -96,7 +96,7 @@ test('osvježavanje prati promjene: pomaknut ispit, novi ispit, preskočeni ispi
     obligations.map((o) => [o.course_name, o.due_date, Number(o.effort_hours)]),
     [
       ['Računalna forenzika', '2026-12-03', 10], // zadržava sate koje je student postavio
-      ['Paralelno programiranje', '2026-12-10', 25],
+      ['Paralelno programiranje', '2026-12-10', 31], // procjena po ECTS-u: (5 × 27,5 − 60 h nastave) × 40 %
     ],
   );
   assert.equal((await call('GET', '/unavailability?from=2026-11-01&to=2026-12-31')).body.length, 3);
@@ -113,13 +113,14 @@ test('ispit koji student odznači u ručnom uvozu ne vraća se osvježavanjem', 
   assert.equal((await call('GET', '/obligations')).body.length, 1);
 });
 
-test('izbrisani uvezeni ispit ne vraća se osvježavanjem', async () => {
+test('izbrisani uvezeni ispit vraća se osvježavanjem dok je poveznica spojena', async () => {
   const mid = (await call('GET', '/obligations')).body.find((o) => o.title === 'Međuispit');
   assert.equal((await call('DELETE', `/obligations/${mid.id}`)).status, 204);
   now = '2026-11-22T10:00';
   const synced = await call('POST', '/import/sync');
   assert.equal(synced.body.status, 'synced');
-  assert.equal((await call('GET', '/obligations')).body.length, 0);
+  assert.deepEqual(synced.body.added, ['Računalna forenzika: Međuispit']);
+  assert.equal((await call('GET', '/obligations')).body.length, 1);
 });
 
 test('poveznica koja vraća web stranicu (prijava) daje jasnu grešku', async () => {

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { api } from '../api.js';
 import { useApi } from '../useApi.js';
-import { WEEKDAYS, formatHours, fromMinutes, toMinutes } from '../dates.js';
+import { WEEKDAYS, formatHours, fromMinutes, plural, toMinutes } from '../dates.js';
 import { Loading } from './common.jsx';
 
 const ORDER = [1, 2, 3, 4, 5, 6, 0]; // od ponedjeljka
@@ -15,22 +15,22 @@ const GROUPS = [
 const KINDS = {
   free: {
     endpoint: '/availability',
-    empty: 'Ne učim',
+    empty: 'Nema termina',
     hint: 'Isti slobodni termini za više dana odjednom',
     template: [
       { start_time: '09:00', end_time: '12:00' },
       { start_time: '15:00', end_time: '20:00' },
     ],
     total: 'Tjedno za učenje',
-    saved: 'Spremljeno – plan je složen u nove termine.',
+    saved: 'Spremljeno. Plan učenja usklađen je s novim terminima.',
   },
   busy: {
     endpoint: '/busy',
-    empty: 'Nije zauzeto',
+    empty: 'Nema zauzeća',
     hint: 'Isto zauzeto vrijeme (npr. predavanja, posao) za više dana odjednom',
     template: [{ start_time: '10:00', end_time: '12:00' }],
     total: 'Tjedno zauzeto',
-    saved: 'Spremljeno – učenje je maknuto iz zauzetih sati.',
+    saved: 'Spremljeno. Učenje je premješteno izvan zauzetog vremena.',
   },
 };
 
@@ -92,7 +92,7 @@ function RangeList({ ranges, onChange, label, emptyText }) {
         </span>
       ))}
       <button type="button" className="range-add" onClick={() => onChange([...ranges, nextRange(ranges)])}>
-        + termin
+        + Termin
       </button>
     </div>
   );
@@ -136,7 +136,7 @@ export function WeeklyWindowsForm({ kind, version, onChange, notify, onClose }) 
     try {
       const { warnings } = await api.put(cfg.endpoint, ORDER.flatMap((d) => byDay[d].map((r) => ({ weekday: d, ...r }))));
       notify(
-        warnings.length ? `Spremljeno, ali za ${warnings.length} obvez(e) sada nema dovoljno vremena do roka.` : cfg.saved,
+        warnings.length ? `Spremljeno, ali nema dovoljno vremena do roka za ${plural(warnings.length, 'obvezu', 'obveze', 'obveza')}.` : cfg.saved,
         warnings.length ? 'warn' : 'info',
       );
       onChange();
@@ -218,11 +218,8 @@ export function WeeklyWindowsForm({ kind, version, onChange, notify, onClose }) 
           {cfg.total}: <strong>{formatHours(total)}</strong>
         </span>
         <span className="spacer" />
-        <button type="button" className="btn btn-ghost" onClick={onClose}>
-          Odustani
-        </button>
         <button className="btn" disabled={saving || invalid}>
-          {saving ? 'Spremam…' : 'Spremi'}
+          {saving ? 'Spremanje…' : 'Spremi'}
         </button>
       </div>
     </form>

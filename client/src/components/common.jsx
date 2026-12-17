@@ -12,7 +12,7 @@ export const TYPE_LABELS = {
 export const ACTIVITIES = {
   ucenje: { label: 'Učenje', color: '#2E9E5B' },
   zadaci: { label: 'Rješavanje zadataka', color: '#ED7D31' },
-  labos: { label: 'Priprema labosa', color: '#13A3A8' },
+  labos: { label: 'Priprema laboratorijske vježbe', color: '#13A3A8' },
   projekt: { label: 'Rad na projektu', color: '#C99A06' },
   seminar: { label: 'Priprema seminara', color: '#D0559A' },
   priprema: { label: 'Priprema', color: '#8D6E63' },
@@ -38,6 +38,22 @@ export const CATEGORY_LABELS = {
   put: 'Put',
   ostalo: 'Ostalo',
 };
+
+/** Je li za taj dan planirano više sati od dnevnog ograničenja iz profila. */
+export function isOverLimit(profile, day, hours) {
+  const [y, m, d] = day.split('-').map(Number);
+  const weekend = [0, 6].includes(new Date(y, m - 1, d).getDay());
+  const limit = weekend ? profile?.weekend_limit : profile?.weekday_limit;
+  return Boolean(limit) && hours > limit + 1e-6;
+}
+
+export function OverLimit() {
+  return (
+    <span className="over-limit" title="Iznad dnevnog ograničenja iz profila kako bi se stiglo do roka">
+      ⚠ iznad ograničenja
+    </span>
+  );
+}
 
 export function CourseDot({ color }) {
   return <span className="course-dot" style={{ background: color }} aria-hidden="true" />;

@@ -132,3 +132,25 @@ test('brisanje kolegija briše i njegove obveze', async () => {
   const obligations = await call('GET', '/obligations');
   assert.ok(obligations.body.every((o) => o.course_name !== 'Fizika'));
 });
+
+test('profil učenja: provjera unosa, spremanje i preraspodjela po njemu', async () => {
+  const empty = await call('GET', '/profile');
+  assert.equal(empty.body.saved, false);
+
+  assert.equal((await call('PUT', '/profile', { block_minutes: 45 })).status, 400);
+  assert.equal((await call('PUT', '/profile', { weekday_limit: 40 })).status, 400);
+
+  const saved = await call('PUT', '/profile', {
+    weekday_limit: '2',
+    block_minutes: '60',
+    break_minutes: 10,
+    types: { ispit: { hours: 30 }, zadaca: { hours: '' } },
+  });
+  assert.equal(saved.status, 200);
+  assert.equal(saved.body.profile.weekday_limit, 2);
+  assert.deepEqual(Object.keys(saved.body.profile.types), ['ispit']);
+
+  const read = await call('GET', '/profile');
+  assert.equal(read.body.saved, true);
+  assert.equal(read.body.profile.block_minutes, 60);
+});

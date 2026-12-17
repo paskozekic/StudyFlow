@@ -8,6 +8,9 @@ import ProgressModal from './components/ProgressModal.jsx';
 import TimeModal from './components/TimeModal.jsx';
 import SessionModal from './components/SessionModal.jsx';
 import ImportModal from './components/ImportModal.jsx';
+import ProfileModal from './components/ProfileModal.jsx';
+import CleanupModal from './components/CleanupModal.jsx';
+import ReviewsModal from './components/ReviewsModal.jsx';
 import { api } from './api.js';
 
 const MODALS = {
@@ -21,6 +24,9 @@ const MODALS = {
   session: SessionModal,
   progress: ProgressModal,
   import: ImportModal,
+  profile: ProfileModal,
+  cleanup: CleanupModal,
+  reviews: ReviewsModal,
 };
 
 let syncStarted = false;
@@ -31,6 +37,9 @@ const MENU = [
   { type: 'courses', label: 'Kolegiji', icon: '◉' },
   { type: 'availability', label: 'Dostupnost', icon: '⏱' },
   { type: 'progress', label: 'Napredak', icon: '◔' },
+  { type: 'reviews', label: 'Osvrti', icon: '★' },
+  { type: 'profile', label: 'Profil', icon: '☺' },
+  { type: 'cleanup', label: 'Čišćenje', icon: '⌫' },
 ];
 
 export default function App() {
@@ -58,7 +67,7 @@ export default function App() {
         changed();
         if (result.added.length) notify(`FER raspored osvježen. Novi ispit: ${result.added.join(', ')}`, 'warn');
       })
-      .catch((e) => notify(`FER raspored se nije osvježio: ${e.message}`, 'warn'));
+      .catch((e) => notify(`FER raspored nije osvježen: ${e.message}`, 'warn'));
   }, []);
 
   return (

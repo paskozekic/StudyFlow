@@ -8,7 +8,7 @@ export default function ObligationsModal({ version, open, onClose }) {
   const today = todayISO();
 
   return (
-    <Modal title="Moje obveze" onClose={onClose}>
+    <Modal title="Obveze" onClose={onClose}>
       {!obligations.data ? (
         <Loading />
       ) : obligations.data.length === 0 ? (

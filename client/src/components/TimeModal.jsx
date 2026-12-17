@@ -4,8 +4,8 @@ import { UnavailabilityForm } from './UnavailabilityForm.jsx';
 import Modal from './Modal.jsx';
 
 const MODES = {
-  free: { label: '✓ Slobodan sam', title: 'Kada možeš učiti?' },
-  busy: { label: '⊘ Zauzet sam', title: 'Kada si zauzet?' },
+  free: { label: '✓ Slobodno', title: 'Slobodno vrijeme za učenje' },
+  busy: { label: '⊘ Zauzeto', title: 'Zauzeto vrijeme' },
 };
 
 /**
@@ -20,7 +20,7 @@ export default function TimeModal({ mode = 'free', block, date, time, ...props }
 
   if (block || date) {
     return (
-      <Modal title={block ? 'Uredi zauzeto vrijeme' : 'Zauzeto – jednokratno'} onClose={props.onClose} size="wide">
+      <Modal title={block ? 'Uredi zauzeto vrijeme' : 'Jednokratno zauzeće'} onClose={props.onClose} size="wide">
         <UnavailabilityForm block={block} date={date} time={time} {...props} />
       </Modal>
     );

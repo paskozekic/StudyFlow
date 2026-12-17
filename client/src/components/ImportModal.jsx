@@ -1,32 +1,26 @@
 import { useState } from 'react';
 import { api } from '../api.js';
 import { useApi } from '../useApi.js';
-import { formatDate, timeOf } from '../dates.js';
+import { formatDate, plural, timeOf } from '../dates.js';
 import { CATEGORY_LABELS, Loading, TYPE_LABELS } from './common.jsx';
 import Modal from './Modal.jsx';
 
+// oblici riječi uz broj: 1, 2–4, 5+
 const COUNT_WORDS = {
-  predavanje: ['predavanje', 'predavanja'],
-  laboratorij: ['laboratorij', 'laboratorija'],
-  ispit: ['ispit', 'ispita'],
-  obveza: ['ostala obveza', 'ostalih obveza'],
-  ostalo: ['ostali termin', 'ostalih termina'],
+  predavanje: ['predavanje', 'predavanja', 'predavanja'],
+  laboratorij: ['laboratorij', 'laboratorija', 'laboratorija'],
+  ispit: ['ispit', 'ispita', 'ispita'],
+  obveza: ['ostala obveza', 'ostale obveze', 'ostalih obveza'],
+  ostalo: ['ostali termin', 'ostala termina', 'ostalih termina'],
 };
 
-const SOURCES = { url: '🔗 Poveznica (osvježava se sama)', file: '📄 .ics datoteka' };
+const SOURCES = { url: '🔗 Poveznica (automatsko osvježavanje)', file: '📄 .ics datoteka' };
 
-/** 1 budući termin, 2–4 buduća termina, 5+ budućih termina */
-function futureEvents(n) {
-  const last = n % 10;
-  const lastTwo = n % 100;
-  if (last === 1 && lastTwo !== 11) return `${n} budući termin`;
-  if (last >= 2 && last <= 4 && (lastTwo < 12 || lastTwo > 14)) return `${n} buduća termina`;
-  return `${n} budućih termina`;
-}
+const futureEvents = (n) => plural(n, 'budući termin', 'buduća termina', 'budućih termina');
 
 function countLabel(category, n) {
-  const [one, many] = COUNT_WORDS[category] ?? [CATEGORY_LABELS[category], CATEGORY_LABELS[category]];
-  return `${n} ${n % 10 === 1 && n % 100 !== 11 ? one : many}`;
+  const label = CATEGORY_LABELS[category];
+  return plural(n, ...(COUNT_WORDS[category] ?? [label, label, label]));
 }
 
 function syncedLabel(at) {
@@ -49,11 +43,11 @@ function LinkHelp() {
           ponudi. Inače desnom tipkom miša klikni na poveznicu za preuzimanje .ics datoteke i odaberi{' '}
           <em>Kopiraj adresu veze</em>.
         </li>
-        <li>Zalijepi je ovdje i klikni „Pregledaj”.</li>
+        <li>Zalijepi poveznicu ovdje i odaberi „Pregledaj”.</li>
       </ol>
       <p className="muted small">
-        Lozinka ne treba. Poveznica daje samo raspored, a StudyFlow ga sam osvježava pri svakom otvaranju (najviše
-        jednom na sat). Ako poveznica radi samo dok si prijavljen, StudyFlow će javiti grešku – tada uvezi .ics datoteku.
+        Lozinka nije potrebna. Poveznica daje samo raspored, a StudyFlow ga automatski osvježava pri otvaranju (najviše
+        jednom na sat). Ako poveznica zahtijeva prijavu, prikazat će se greška – u tom slučaju uvezi .ics datoteku.
       </p>
     </details>
   );
@@ -102,14 +96,14 @@ export default function ImportModal({ version, onChange, notify, onClose }) {
         .filter(([, c]) => c.on)
         .map(([uid, c]) => ({ uid, effort_hours: Number(c.hours) }));
       const result = await api.post('/import/ics', { ...source(), exams });
-      const parts = [`${result.blocks} termina s faksa`];
-      if (result.created) parts.push(`${result.created} novih ispita`);
-      if (result.updated) parts.push(`${result.updated} ažuriranih`);
-      const linked = mode === 'url' ? ' Raspored će se dalje sam osvježavati.' : '';
+      const parts = [`${plural(result.blocks, 'termin', 'termina', 'termina')} iz FER rasporeda`];
+      if (result.created) parts.push(plural(result.created, 'novi ispit', 'nova ispita', 'novih ispita'));
+      if (result.updated) parts.push(plural(result.updated, 'ažuriran', 'ažurirana', 'ažuriranih'));
+      const linked = mode === 'url' ? ' Raspored će se automatski osvježavati.' : '';
       notify(
         result.warnings.length
-          ? `Uvezeno: ${parts.join(', ')}. Za ${result.warnings.length} ispit(a) nema dovoljno vremena – dodaj dostupnost.`
-          : `Uvezeno: ${parts.join(', ')}. Plan je složen oko predavanja.${linked}`,
+          ? `Uvezeno: ${parts.join(', ')}. Za ${countLabel('ispit', result.warnings.length)} nema dovoljno vremena – dodaj slobodne termine.`
+          : `Uvezeno: ${parts.join(', ')}. Plan učenja usklađen je s predavanjima.${linked}`,
         result.warnings.length ? 'warn' : 'info',
       );
       onChange();
@@ -170,11 +164,11 @@ export default function ImportModal({ version, onChange, notify, onClose }) {
             <div className={sub.error ? 'link-status has-error' : 'link-status'}>
               <div className="link-status-text">
                 <strong>🔗 Povezano s FER kalendarom</strong>
-                <span className="muted small">Osvježava se samo pri otvaranju aplikacije · {syncedLabel(sub.synced_at)}</span>
+                <span className="muted small">Automatsko osvježavanje pri otvaranju aplikacije · {syncedLabel(sub.synced_at)}</span>
                 {sub.error && <span className="error small">Zadnje osvježavanje nije uspjelo: {sub.error}</span>}
               </div>
               <button type="button" className="btn" disabled={busy} onClick={syncNow}>
-                {busy ? 'Osvježavam…' : '↻ Osvježi sada'}
+                {busy ? 'Osvježavanje…' : '↻ Osvježi sada'}
               </button>
             </div>
             <div className="modal-actions">
@@ -192,9 +186,6 @@ export default function ImportModal({ version, onChange, notify, onClose }) {
                 }}
               >
                 Promijeni poveznicu
-              </button>
-              <button type="button" className="btn btn-ghost" onClick={onClose}>
-                Zatvori
               </button>
             </div>
           </>
@@ -253,7 +244,7 @@ export default function ImportModal({ version, onChange, notify, onClose }) {
               >
                 <input type="file" accept=".ics,text/calendar" onChange={(e) => readFile(e.target.files[0])} />
                 <strong>{ics ? ics.name : 'Odaberi ili povuci .ics datoteku'}</strong>
-                <span className="muted small">Jednokratni uvoz – za promjene je treba ponovo preuzeti s FER weba</span>
+                <span className="muted small">Jednokratni uvoz – nakon promjena datoteku treba ponovno preuzeti s FER-a</span>
               </label>
             )}
 
@@ -264,11 +255,13 @@ export default function ImportModal({ version, onChange, notify, onClose }) {
             )}
 
             <div className="modal-actions">
-              <button type="button" className="btn btn-ghost" onClick={editing ? () => setEditing(false) : onClose}>
-                Odustani
-              </button>
+              {editing && (
+                <button type="button" className="btn btn-ghost" onClick={() => setEditing(false)}>
+                  Odustani
+                </button>
+              )}
               <button type="button" className="btn" disabled={!canPreview || busy} onClick={loadPreview}>
-                {busy ? (mode === 'url' ? 'Dohvaćam…' : 'Čitam…') : 'Pregledaj'}
+                {busy ? (mode === 'url' ? 'Dohvaćanje…' : 'Čitanje…') : 'Pregledaj'}
               </button>
             </div>
           </>
@@ -288,7 +281,7 @@ export default function ImportModal({ version, onChange, notify, onClose }) {
               )}
             </div>
 
-            <h3 className="section-title">Ispiti – za koje planirati učenje?</h3>
+            <h3 className="section-title">Ispiti za planiranje učenja</h3>
             {preview.exams.length === 0 ? (
               <p className="muted">U kalendaru nema nadolazećih ispita.</p>
             ) : (
@@ -334,8 +327,8 @@ export default function ImportModal({ version, onChange, notify, onClose }) {
             )}
             {mode === 'url' && (
               <p className="muted small">
-                Novi ispiti koji se kasnije pojave u FER kalendaru dodaju se sami, s predloženim brojem sati.
-                Odznačeni ispiti se ne dodaju.
+                Ispiti koji se naknadno pojave u FER kalendaru dodaju se automatski, s predloženim brojem sati.
+                Odznačeni ispiti ne dodaju se.
               </p>
             )}
 
@@ -345,8 +338,8 @@ export default function ImportModal({ version, onChange, notify, onClose }) {
               </button>
               <button type="button" className="btn" disabled={busy} onClick={runImport}>
                 {busy
-                  ? 'Uvozim…'
-                  : `${selected ? `Uvezi (${selected} ispita)` : 'Uvezi samo raspored'}${mode === 'url' ? ' i poveži' : ''}`}
+                  ? 'Uvoz…'
+                  : `${selected ? `Uvezi (${countLabel('ispit', selected)})` : 'Uvezi samo raspored'}${mode === 'url' ? ' i poveži' : ''}`}
               </button>
             </div>
           </>

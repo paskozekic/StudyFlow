@@ -1,6 +1,9 @@
 import { classifyFerEvent, parseIcs } from './ics.js';
+import { createEstimateService } from './estimate.js';
+import { getProfile } from './profile.js';
+import { getJson, getSetting as readSetting, setSetting as writeSetting } from './settings.js';
 
-const COURSE_COLORS = ['#2E75B6', '#ED7D31', '#70AD47', '#7B4FB8', '#C0392B', '#1F4E79', '#D4A017', '#16A085'];
+export const COURSE_COLORS = ['#2E75B6', '#ED7D31', '#70AD47', '#7B4FB8', '#C0392B', '#1F4E79', '#D4A017', '#16A085'];
 const MAX_ICS_BYTES = 5_000_000;
 const FETCH_TIMEOUT_MS = 15_000;
 /** Automatsko osvježavanje najviše jednom u ovom razdoblju (otvaranje aplikacije). */
@@ -27,7 +30,7 @@ export function normalizeCalendarUrl(value) {
   try {
     url = new URL(raw);
   } catch {
-    throw new ImportError('To nije ispravna poveznica (treba počinjati s https://)');
+    throw new ImportError('Poveznica nije ispravna (mora počinjati s https://)');
   }
   if (!['http:', 'https:'].includes(url.protocol)) throw new ImportError('Poveznica mora počinjati s https://');
   return url.toString();
@@ -35,22 +38,19 @@ export function normalizeCalendarUrl(value) {
 
 export function createImportService(db, planner, { fetchText = fetchFromWeb } = {}) {
   // --- postavke (poveznica, zadnje osvježavanje, preskočeni ispiti) ---
-  async function getSetting(key) {
-    const { rows } = await db.query('SELECT value FROM settings WHERE key = $1', [key]);
-    return rows[0]?.value ?? null;
-  }
-  async function setSetting(key, value) {
-    await db.query('DELETE FROM settings WHERE key = $1', [key]);
-    if (value !== null && value !== undefined) {
-      await db.query('INSERT INTO settings (key, value) VALUES ($1, $2)', [key, String(value)]);
-    }
-  }
-  async function getSkipped() {
-    try {
-      return new Set(JSON.parse((await getSetting('ics_skipped')) ?? '[]'));
-    } catch {
-      return new Set();
-    }
+  const getSetting = (key) => readSetting(db, key);
+  const setSetting = (key, value) => writeSetting(db, key, value);
+  const getSkipped = async () => new Set(await getJson(db, 'ics_skipped', []));
+
+  /** Predloženi sati za ispit: iz profila učenja, inače prema nazivu ispita. */
+  const estimator = createEstimateService(db);
+
+  /** Sati iz profila za tu vrstu, inače procjena po ECTS-u i osvrtima, inače zadana vrijednost. */
+  async function suggestedHours() {
+    const profile = await getProfile(db);
+    const estimate = await estimator.forName();
+    return (e) =>
+      profile?.types?.[e.exam.type]?.hours ?? estimate(e.course, e.exam.type)?.hours ?? e.exam.suggested_hours;
   }
 
   async function download(url) {
@@ -63,7 +63,7 @@ export function createImportService(db, planner, { fetchText = fetchFromWeb } = 
     }
     if (typeof text !== 'string' || !text.includes('BEGIN:VCALENDAR')) {
       throw new ImportError(
-        'Poveznica ne vraća kalendar nego web stranicu – vjerojatno traži prijavu. Treba poveznica za pretplatu (iCal).',
+        'Poveznica ne vraća kalendar nego web stranicu – vjerojatno traži prijavu. Potrebna je poveznica za pretplatu (iCal).',
       );
     }
     return text;
@@ -170,6 +170,7 @@ export function createImportService(db, planner, { fetchText = fetchFromWeb } = 
       const events = analyse(await readSource(body));
       const existing = await existingByUid();
       const skipped = await getSkipped();
+      const suggest = await suggestedHours();
 
       const counts = {};
       for (const e of events) counts[e.category] = (counts[e.category] ?? 0) + 1;
@@ -186,7 +187,7 @@ export function createImportService(db, planner, { fetchText = fetchFromWeb } = 
             priority: e.exam.priority,
             start_at: e.start_at,
             location: e.location,
-            effort_hours: known ? Number(known.effort_hours) : e.exam.suggested_hours,
+            effort_hours: known ? Number(known.effort_hours) : suggest(e),
             imported: Boolean(known),
             skipped: !known && skipped.has(e.uid),
           };
@@ -255,31 +256,17 @@ export function createImportService(db, planner, { fetchText = fetchFromWeb } = 
       const existing = await existingByUid();
       const skipped = await getSkipped();
       const chosen = new Map();
+      const suggest = await suggestedHours();
       for (const e of futureExams(events)) {
         const known = existing.get(e.uid);
         if (known) chosen.set(e.uid, Number(known.effort_hours));
-        else if (!skipped.has(e.uid)) chosen.set(e.uid, e.exam.suggested_hours);
+        else if (!skipped.has(e.uid)) chosen.set(e.uid, suggest(e));
       }
 
       const result = await apply(events, chosen);
       await setSetting('ics_synced_at', planner.now());
       await setSetting('ics_error', null);
       return { status: 'synced', synced_at: planner.now(), ...result };
-    },
-
-    /**
-     * Uvezeni ispiti koje student izbriše pamte se kao preskočeni, da ih osvježavanje
-     * ne vrati. `where` je fiksni uvjet iz koda (npr. 'id = $1'), nikad korisnički unos.
-     */
-    async skipObligations(where, params) {
-      const { rows } = await db.query(
-        `SELECT source_uid FROM obligations WHERE source_uid IS NOT NULL AND ${where}`,
-        params,
-      );
-      if (!rows.length) return;
-      const skipped = await getSkipped();
-      for (const r of rows) skipped.add(r.source_uid);
-      await setSetting('ics_skipped', JSON.stringify([...skipped]));
     },
 
     /** Prekida pretplatu; uvezeni termini ostaju. */

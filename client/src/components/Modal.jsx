@@ -14,12 +14,10 @@ export default function Modal({ title, onClose, children, size }) {
       ref={ref}
       className={size ? `modal modal-${size}` : 'modal'}
       aria-labelledby="modal-title"
-      onCancel={(e) => {
-        e.preventDefault();
-        onClose();
-      }}
-      // klik na pozadinu zatvara prozor
-      onClick={(e) => e.target === ref.current && onClose()}
+      // prozor se zatvara isključivo na X: ni Escape ni klik na pozadinu
+      closedby="none"
+      onCancel={(e) => e.preventDefault()}
+      onKeyDown={(e) => e.key === 'Escape' && e.preventDefault()}
     >
       <div className="modal-inner">
         <div className="modal-head">

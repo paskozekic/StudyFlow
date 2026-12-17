@@ -75,3 +75,12 @@ export function daysLeftLabel(days) {
   const word = last === 1 && lastTwo !== 11 ? 'dan' : 'dana';
   return `za ${days} ${word}`;
 }
+
+/** Broj s ispravnim oblikom riječi: 1 novi ispit, 2 nova ispita, 5 novih ispita. */
+export function plural(n, one, few, many) {
+  const last = n % 10;
+  const lastTwo = n % 100;
+  if (last === 1 && lastTwo !== 11) return `${n} ${one}`;
+  if (last >= 2 && last <= 4 && (lastTwo < 12 || lastTwo > 14)) return `${n} ${few}`;
+  return `${n} ${many}`;
+}

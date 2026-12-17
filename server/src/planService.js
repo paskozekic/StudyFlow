@@ -1,6 +1,7 @@
 import { buildPlan } from './planner.js';
 import { addDays, toISO } from './dates.js';
 import { freeIntervals } from './freeTime.js';
+import { getProfile } from './profile.js';
 
 /** Trenutno lokalno vrijeme kao 'YYYY-MM-DDTHH:MM'. */
 function localNow() {
@@ -47,7 +48,7 @@ export function createPlanService(db, { now = localNow } = {}) {
     // Termini koji su već počeli ostaju (student ih još može označiti); budući se slažu iznova.
     await db.query("DELETE FROM study_sessions WHERE status = 'planned' AND start_at >= $1", [moment]);
 
-    const { rows: obligations } = await db.query('SELECT id, due_date, effort_hours, priority FROM obligations');
+    const { rows: obligations } = await db.query('SELECT id, type, due_date, effort_hours, priority FROM obligations');
     if (obligations.length === 0) return { sessions: [], warnings: [] };
 
     // Zadržani današnji termini računaju se kao pokriveni dok ih student ne označi.
@@ -63,7 +64,13 @@ export function createPlanService(db, { now = localNow } = {}) {
       [`${day}T00:00`, `${lastDue}T00:00`],
     );
     // Odrađeni, propušteni i zadržani termini danas zauzimaju svoje vrijeme.
-    const { rows: busy } = await db.query('SELECT start_at, end_at FROM study_sessions WHERE date >= $1', [day]);
+    const { rows: busy } = await db.query('SELECT date, start_at, end_at, hours, status FROM study_sessions WHERE date >= $1', [
+      day,
+    ]);
+    const usedHours = {};
+    for (const s of busy) {
+      if (s.status !== 'missed') usedHours[s.date] = (usedHours[s.date] ?? 0) + Number(s.hours);
+    }
 
     const free = freeIntervals({
       days,
@@ -77,6 +84,8 @@ export function createPlanService(db, { now = localNow } = {}) {
       obligations: obligations.map((o) => ({ ...o, effort_hours: Number(o.effort_hours) })),
       free,
       completedHours: covered,
+      usedHours,
+      profile: await getProfile(db),
       today: day,
     });
 

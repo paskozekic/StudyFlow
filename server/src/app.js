@@ -2,9 +2,13 @@ import express from 'express';
 import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { createPlanService } from './planService.js';
+import { CLEANUP_KINDS, CLEANUP_PERIODS, createCleanupService } from './cleanupService.js';
 import { addDays, diffDays, isISODate, weekday } from './dates.js';
 import { isDateTime, isTime, toMinutes } from './freeTime.js';
-import { ImportError, createImportService } from './importService.js';
+import { COURSE_COLORS, ImportError, createImportService } from './importService.js';
+import { FER_COURSES } from './ferCourses.js';
+import { HOURS_PER_ECTS, TYPE_SHARE, catalogCourse, createEstimateService, selfStudyHours } from './estimate.js';
+import { BLOCK_MINUTES, EMPTY_PROFILE, FOCUS_TIMES, PACES, getProfile, saveProfile } from './profile.js';
 
 const OBLIGATION_TYPES = ['ispit', 'kolokvij', 'zadaca', 'laboratorij', 'projekt', 'seminar', 'ostalo'];
 const SESSION_STATUSES = ['planned', 'done', 'missed'];
@@ -50,13 +54,172 @@ function parseObligation(body) {
   if (!o.title) fail('Naziv obveze je obavezan');
   if (!OBLIGATION_TYPES.includes(o.type)) fail('Nepoznata vrsta obveze');
   if (!isISODate(o.due_date)) fail('Neispravan datum roka');
-  if (!(o.effort_hours > 0 && o.effort_hours <= 500)) fail('Procjena sati mora biti između 0 i 500');
+  if (!(o.effort_hours > 0 && o.effort_hours <= 500)) fail('Procijenjeno vrijeme učenja mora biti veće od 0 i najviše 500 sati');
   if (![1, 2, 3].includes(o.priority)) fail('Prioritet mora biti 1, 2 ili 3');
   return o;
 }
 
+const REVIEW_TOPICS = ['opcenito', ...OBLIGATION_TYPES.filter((t) => t !== 'ostalo')];
+const REVIEW_PREPARATION = ['ne', 'malo', 'da'];
+
+const REVIEW_ITEM_KINDS = ['homework', 'lab']; // ujedno prefiks stupaca s brojem i satima
+
+/** Zadaće i labosi ocijenjeni pojedinačno: [{ kind, title, hours, difficulty }]. */
+function parseReviewItems(value) {
+  if (value === null || value === undefined) return [];
+  if (!Array.isArray(value)) fail('Neispravan popis zadaća i labosa');
+  const items = value.map((item) => {
+    const hours = item?.hours === null || item?.hours === undefined || item?.hours === '' ? null : Number(item.hours);
+    const difficulty =
+      item?.difficulty === null || item?.difficulty === undefined || item?.difficulty === '' ? null : Number(item.difficulty);
+    const kind = item?.kind;
+    if (!REVIEW_ITEM_KINDS.includes(kind)) fail('Nepoznata vrsta stavke: zadaća ili labos');
+    if (hours !== null && !(hours >= 0 && hours <= 100)) fail('Sati za pojedinu zadaću ili labos: od 0 do 100');
+    if (difficulty !== null && ![1, 2, 3, 4, 5].includes(difficulty)) fail('Težina zadaće ili labosa mora biti od 1 do 5');
+    return { kind, title: String(item?.title ?? '').trim().slice(0, 60) || null, hours, difficulty };
+  });
+  for (const kind of REVIEW_ITEM_KINDS) {
+    if (items.filter((i) => i.kind === kind).length > 50) fail('Najviše 50 zadaća ili labosa');
+  }
+  return items;
+}
+
+const FER_NAMES = new Map(FER_COURSES.map(([, name]) => [name.toLocaleLowerCase('hr'), name]));
+
+function parseReview(body) {
+  const text = (value, max) => String(value ?? '').trim().slice(0, max) || null;
+  const optional = (value) => (value === null || value === undefined || value === '' ? null : Number(value));
+  const r = {
+    course_id: body?.course_id === undefined || body?.course_id === null ? null : Number(body.course_id),
+    // osvrt na FER predmet koji još nije među kolegijima: kolegij se stvara pri spremanju
+    course_name: FER_NAMES.get(String(body?.course_name ?? '').trim().toLocaleLowerCase('hr')) ?? null,
+    author: text(body?.author, 60),
+    topic: body?.topic ?? 'opcenito',
+    title: text(body?.title, 80),
+    hours: body?.hours === null || body?.hours === undefined || body?.hours === '' ? null : Number(body.hours),
+    difficulty: body?.difficulty === null || body?.difficulty === undefined || body?.difficulty === '' ? null : Number(body.difficulty),
+    preparation: body?.preparation || null,
+    comment: text(body?.comment, 2000),
+    homework_count: optional(body?.homework_count),
+    homework_hours: optional(body?.homework_hours),
+    lab_count: optional(body?.lab_count),
+    lab_hours: optional(body?.lab_hours),
+    lecture_prep: body?.lecture_prep || null,
+    lecture_hours: optional(body?.lecture_hours),
+  };
+  if (!Number.isInteger(r.course_id) && !r.course_name) fail('Odaberi kolegij ili FER predmet');
+  if (!REVIEW_TOPICS.includes(r.topic)) fail('Nepoznata tema osvrta');
+  if (r.hours !== null && !(r.hours >= 0 && r.hours <= 500)) fail('Sati pripreme: dopušteno je od 0 do 500');
+  if (r.difficulty !== null && ![1, 2, 3, 4, 5].includes(r.difficulty)) fail('Težina mora biti od 1 do 5');
+  if (r.preparation !== null && !REVIEW_PREPARATION.includes(r.preparation)) fail('Nepoznat odgovor o pripremi');
+  for (const [key, label] of [['homework_count', 'Broj domaćih zadaća'], ['lab_count', 'Broj laboratorijskih vježbi']]) {
+    if (r[key] !== null && !(Number.isInteger(r[key]) && r[key] >= 0 && r[key] <= 50)) fail(`${label}: cijeli broj od 0 do 50`);
+  }
+  for (const [key, label] of [['homework_hours', 'Sati po domaćoj zadaći'], ['lab_hours', 'Sati pripreme po labosu']]) {
+    if (r[key] !== null && !(r[key] >= 0 && r[key] <= 100)) fail(`${label}: dopušteno je od 0 do 100`);
+  }
+  if (r.lecture_prep !== null && !REVIEW_PREPARATION.includes(r.lecture_prep)) fail('Nepoznat odgovor o pripremi za predavanja');
+  if (r.lecture_hours !== null && !(r.lecture_hours >= 0 && r.lecture_hours <= 40)) {
+    fail('Priprema za predavanja: dopušteno je od 0 do 40 sati tjedno');
+  }
+  if (r.lecture_prep === 'ne') r.lecture_hours = null; // bez pripreme nema ni sati
+
+  // Pojedinačne ocjene zamjenjuju ukupni broj i sate te vrste, da sažeci rade jednako.
+  const items = parseReviewItems(body?.items);
+  for (const kind of REVIEW_ITEM_KINDS) {
+    const own = items.filter((i) => i.kind === kind);
+    if (!own.length) continue;
+    const hours = own.filter((i) => i.hours !== null).map((i) => i.hours);
+    r[`${kind}_count`] = own.length;
+    r[`${kind}_hours`] = hours.length ? Math.round((hours.reduce((a, b) => a + b, 0) / hours.length) * 100) / 100 : null;
+  }
+  r.items = items.length ? JSON.stringify(items) : null;
+  const fields = [
+    'hours',
+    'difficulty',
+    'preparation',
+    'comment',
+    'homework_count',
+    'homework_hours',
+    'lab_count',
+    'lab_hours',
+    'lecture_prep',
+    'lecture_hours',
+    'items',
+  ];
+  if (fields.every((k) => r[k] === null)) fail('Osvrt je prazan: ispuni barem jedno polje');
+  return r;
+}
+
+function parseProfile(body) {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) fail('Neispravan profil');
+  const number = (value, label, min, max, empty = null) => {
+    if (value === null || value === undefined || value === '') return empty;
+    const n = Number(value);
+    if (!(n >= min && n <= max)) fail(`${label}: dopušteno je od ${min} do ${max}`);
+    return n;
+  };
+  const whole = (...args) => {
+    const n = number(...args);
+    if (n !== null && !Number.isInteger(n)) fail(`${args[1]}: vrijednost mora biti cijeli broj`);
+    return n;
+  };
+  const text = (value) => String(value ?? '').trim().slice(0, 80);
+  const oneOf = (value, allowed, label) => {
+    if (value === null || value === undefined || value === '') return allowed[0];
+    if (!allowed.includes(value)) fail(`${label}: nepoznata vrijednost`);
+    return value;
+  };
+  const block = (value) => {
+    if (value === null || value === undefined || value === '') return null;
+    if (!BLOCK_MINUTES.includes(Number(value))) fail(`Uzastopno učenje bez pauze mora trajati ${BLOCK_MINUTES.join(', ')} minuta`);
+    return Number(value);
+  };
+
+  const types = {};
+  for (const type of OBLIGATION_TYPES) {
+    const t = body.types?.[type] ?? {};
+    const parsed = {
+      hours: number(t.hours, 'Sati učenja po vrsti', 0.5, 500),
+      start_days: whole(t.start_days, 'Početak pripreme (dana prije)', 1, 365),
+      block_minutes: block(t.block_minutes),
+    };
+    if (Object.values(parsed).some((v) => v !== null)) types[type] = parsed;
+  }
+
+  return {
+    ...EMPTY_PROFILE,
+    name: text(body.name),
+    study_year: whole(body.study_year, 'Godina studija', 1, 6),
+    study_program: text(body.study_program),
+    focus_time: oneOf(body.focus_time, FOCUS_TIMES, 'Doba dana'),
+    weekday_limit: number(body.weekday_limit, 'Dnevno ograničenje radnim danom', 0.5, 16),
+    weekend_limit: number(body.weekend_limit, 'Dnevno ograničenje vikendom', 0.5, 16),
+    block_minutes: block(body.block_minutes),
+    break_minutes: whole(body.break_minutes, 'Pauza', 0, 60, 0),
+    long_break_every: whole(body.long_break_every, 'Duga pauza nakon ciklusa učenja', 2, 8),
+    long_break_minutes: whole(body.long_break_minutes, 'Duga pauza', 0, 180, 0),
+    max_courses_per_day: whole(body.max_courses_per_day, 'Broj kolegija dnevno', 1, 10),
+    pace: oneOf(body.pace, PACES, 'Raspodjela učenja'),
+    review_days: whole(body.review_days, 'Dani za ponavljanje', 0, 14, 0),
+    rest_days: whole(body.rest_days, 'Dani odmora u tjednu', 0, 3, 0),
+    types,
+  };
+}
+
+function parseCleanup(body) {
+  const kinds = Array.isArray(body?.kinds) ? [...new Set(body.kinds)] : [];
+  if (!kinds.length || !kinds.every((k) => CLEANUP_KINDS.includes(k))) fail('Odaberi što želiš obrisati');
+  const { period, from, to } = body;
+  if (!CLEANUP_PERIODS.includes(period)) fail('Nepoznato razdoblje');
+  if (period === 'range' && !(isISODate(from) && isISODate(to) && from <= to)) {
+    fail('Odaberi ispravan početak i kraj razdoblja');
+  }
+  return { kinds, period, from, to };
+}
+
 function parseWindows(body) {
-  if (!Array.isArray(body) || body.length > 70) fail('Neispravan popis termina dostupnosti');
+  if (!Array.isArray(body) || body.length > 70) fail('Neispravan popis tjednih termina');
   return body.map((w) => {
     const window = { weekday: Number(w?.weekday), start_time: w?.start_time, end_time: w?.end_time };
     if (!Number.isInteger(window.weekday) || window.weekday < 0 || window.weekday > 6) fail('Neispravan dan u tjednu');
@@ -105,6 +268,8 @@ function parseUnavailability(body) {
 export function createApp(db, options = {}) {
   const planner = createPlanService(db, options);
   const importer = createImportService(db, planner, { fetchText: options.fetchText });
+  const cleanup = createCleanupService(db, planner);
+  const estimator = createEstimateService(db);
   const app = express();
   app.use(express.json({ limit: '6mb' })); // .ics raspored cijele godine
 
@@ -140,11 +305,95 @@ export function createApp(db, options = {}) {
       'DELETE FROM study_sessions WHERE obligation_id IN (SELECT id FROM obligations WHERE course_id = $1)',
       [id],
     );
-    await importer.skipObligations('course_id = $1', [id]);
     await db.query('DELETE FROM obligations WHERE course_id = $1', [id]);
+    await db.query('DELETE FROM reviews WHERE course_id = $1', [id]);
     const { rowCount } = await db.query('DELETE FROM courses WHERE id = $1', [id]);
     if (!rowCount) throw new HttpError(404, 'Kolegij nije pronađen');
     await planner.replan();
+    res.status(204).end();
+  });
+
+  // --- Osvrti na kolegije (ne utječu na plan, pa se ne radi replan) ---
+  const REVIEW_COLUMNS = [
+    'course_id',
+    'author',
+    'topic',
+    'title',
+    'hours',
+    'difficulty',
+    'preparation',
+    'comment',
+    'homework_count',
+    'homework_hours',
+    'lab_count',
+    'lab_hours',
+    'lecture_prep',
+    'lecture_hours',
+    'items',
+  ];
+  const marks = () => REVIEW_COLUMNS.map((_, i) => `$${i + 1}`).join(', ');
+  const withItems = (row) => ({ ...row, items: row.items ? JSON.parse(row.items) : [] });
+
+  api.get('/catalog', (_req, res) => {
+    res.json(
+      FER_COURSES.map(([slug, name]) => {
+        const course = catalogCourse(name);
+        return { slug, name, ects: course.ects, contact_hours: course.contact, self_study_hours: selfStudyHours(course) };
+      }),
+    );
+  });
+
+  // Procjena sati po ECTS-u, pomaknuta osvrtima, za svaki kolegij i vrstu obveze.
+  api.get('/estimates', async (_req, res) => {
+    res.json({ hours_per_ects: HOURS_PER_ECTS, shares: TYPE_SHARE, courses: await estimator.forCourses() });
+  });
+
+  /** Kolegij istog naziva ako postoji, inače novi (bez obveza, pa plan ostaje isti). */
+  const courseForName = async (name) => {
+    const { rows } = await db.query('SELECT id, name FROM courses');
+    const found = rows.find((c) => c.name.toLocaleLowerCase('hr') === name.toLocaleLowerCase('hr'));
+    if (found) return found.id;
+    const color = COURSE_COLORS[rows.length % COURSE_COLORS.length];
+    return (await db.query('INSERT INTO courses (name, color) VALUES ($1, $2) RETURNING id', [name, color])).rows[0].id;
+  };
+
+  api.get('/reviews', async (_req, res) => {
+    const { rows } = await db.query(
+      `SELECT r.*, c.name AS course_name, c.color
+       FROM reviews r JOIN courses c ON c.id = r.course_id
+       ORDER BY r.created_at DESC, r.id DESC`,
+    );
+    res.json(rows.map(withItems));
+  });
+
+  api.post('/reviews', async (req, res) => {
+    const r = parseReview(req.body);
+    if (Number.isInteger(r.course_id)) await assertCourseExists(r.course_id);
+    else r.course_id = await courseForName(r.course_name);
+    const { rows } = await db.query(
+      `INSERT INTO reviews (${REVIEW_COLUMNS.join(', ')}, created_at)
+       VALUES (${marks()}, $${REVIEW_COLUMNS.length + 1}) RETURNING *`,
+      [...REVIEW_COLUMNS.map((c) => r[c]), planner.now()],
+    );
+    res.status(201).json(withItems(rows[0]));
+  });
+
+  api.put('/reviews/:id', async (req, res) => {
+    const r = parseReview(req.body);
+    if (!Number.isInteger(r.course_id)) fail('Odaberi kolegij');
+    await assertCourseExists(r.course_id);
+    const { rows } = await db.query(
+      `UPDATE reviews SET ${REVIEW_COLUMNS.map((c, i) => `${c} = $${i + 1}`).join(', ')}
+       WHERE id = $${REVIEW_COLUMNS.length + 1} RETURNING *`,
+      [...REVIEW_COLUMNS.map((c) => r[c]), parseId(req.params.id)],
+    );
+    if (!rows[0]) throw new HttpError(404, 'Osvrt nije pronađen');
+    res.json(withItems(rows[0]));
+  });
+
+  api.delete('/reviews/:id', async (req, res) => {
+    const { rowCount } = await db.query('DELETE FROM reviews WHERE id = $1', [parseId(req.params.id)]);
+    if (!rowCount) throw new HttpError(404, 'Osvrt nije pronađen');
     res.status(204).end();
   });
 
@@ -191,12 +440,24 @@ export function createApp(db, options = {}) {
 
   api.delete('/obligations/:id', async (req, res) => {
     const id = parseId(req.params.id);
-    await importer.skipObligations('id = $1', [id]);
     await db.query('DELETE FROM study_sessions WHERE obligation_id = $1', [id]);
     const { rowCount } = await db.query('DELETE FROM obligations WHERE id = $1', [id]);
     if (!rowCount) throw new HttpError(404, 'Obveza nije pronađena');
     await planner.replan();
     res.status(204).end();
+  });
+
+  // --- Profil učenja ---
+  api.get('/profile', async (_req, res) => {
+    const profile = await getProfile(db);
+    res.json({ saved: Boolean(profile), profile: profile ?? EMPTY_PROFILE });
+  });
+
+  api.put('/profile', async (req, res) => {
+    const profile = parseProfile(req.body);
+    await saveProfile(db, profile);
+    const plan = await planner.replan();
+    res.json({ saved: true, profile, warnings: plan.warnings });
   });
 
   // --- Tjedni prozori: slobodno (/availability) i zauzeto (/busy) rade na isti način ---
@@ -292,7 +553,7 @@ export function createApp(db, options = {}) {
     const id = parseId(req.params.id);
     const { rows: before } = await db.query('SELECT * FROM study_sessions WHERE id = $1', [id]);
     if (!before[0]) throw new HttpError(404, 'Termin nije pronađen');
-    if (status !== 'planned' && before[0].date > planner.today()) fail('Budući termin još ne možeš označiti');
+    if (status !== 'planned' && before[0].date > planner.today()) fail('Budući termin još nije moguće označiti');
 
     const { rows } = await db.query('UPDATE study_sessions SET status = $1 WHERE id = $2 RETURNING *', [status, id]);
 
@@ -332,6 +593,25 @@ export function createApp(db, options = {}) {
 
   api.post('/import/sync', async (req, res) => {
     res.json(await importer.sync({ force: req.body?.force === true }));
+  });
+
+  // --- Čišćenje podataka ---
+  api.post('/cleanup/preview', async (req, res) => {
+    res.json(await cleanup.preview(parseCleanup(req.body)));
+  });
+
+  api.post('/cleanup', async (req, res) => {
+    res.json(await cleanup.run(parseCleanup(req.body)));
+  });
+
+  api.get('/cleanup/last', async (_req, res) => {
+    res.json({ last: await cleanup.last() });
+  });
+
+  api.post('/cleanup/undo', async (_req, res) => {
+    const result = await cleanup.undo();
+    if (!result) throw new HttpError(404, 'Nema čišćenja koje bi se moglo poništiti');
+    res.json(result);
   });
 
   api.post('/plan/replan', async (_req, res) => {

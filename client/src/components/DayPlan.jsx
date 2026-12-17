@@ -2,13 +2,22 @@ import { useState } from 'react';
 import { useApi } from '../useApi.js';
 import { formatHours, timeOf, todayISO } from '../dates.js';
 import { setSessionStatus } from '../sessionActions.js';
-import { CATEGORY_LABELS, CourseDot, Loading, TYPE_LABELS, activityOf } from './common.jsx';
+import {
+  CATEGORY_LABELS,
+  CourseDot,
+  Loading,
+  OverLimit,
+  TYPE_LABELS,
+  activityOf,
+  isOverLimit,
+} from './common.jsx';
 
 /** Rokovi, zauzeto vrijeme i termini učenja za jedan dan; termine označavaš ovdje. */
 export default function DayPlan({ date, version, onChange, notify, open }) {
   const sessions = useApi(`/sessions?from=${date}&to=${date}`, version);
   const obligations = useApi('/obligations', version);
   const blocks = useApi(`/unavailability?from=${date}&to=${date}`, version);
+  const profile = useApi('/profile', version);
   const [busy, setBusy] = useState(null);
   const today = todayISO();
 
@@ -43,7 +52,7 @@ export default function DayPlan({ date, version, onChange, notify, open }) {
       )}
 
       <h3 className="section-title">
-        Učenje
+        Učenje {isOverLimit(profile.data?.profile, date, total) && <OverLimit />}
         {total > 0 && (
           <span className="section-meta">
             {formatHours(done)} / {formatHours(total)}
@@ -82,18 +91,18 @@ export default function DayPlan({ date, version, onChange, notify, open }) {
                         {activityOf(s.type).label}
                       </span>{' '}
                       {s.course_name} · {formatHours(s.hours)}
-                      {s.status === 'missed' && ' · nisi stigao, preslagano'}
+                      {s.status === 'missed' && ' · nije odrađeno, preraspoređeno'}
                     </span>
                   </span>
                 </label>
                 {canMark && s.status === 'planned' && (
                   <button className="btn btn-ghost small" disabled={busy === s.id} onClick={() => setStatus(s, 'missed')}>
-                    ✗ Nisam stigao
+                    ✗ Nije odrađeno
                   </button>
                 )}
                 {s.status === 'missed' && (
                   <button className="btn btn-ghost small" disabled={busy === s.id} onClick={() => setStatus(s, 'done')}>
-                    Ipak jesam
+                    Označi kao odrađeno
                   </button>
                 )}
               </li>
@@ -102,7 +111,7 @@ export default function DayPlan({ date, version, onChange, notify, open }) {
         </ul>
       )}
       {date > today && list.length > 0 && (
-        <p className="muted small">Termine možeš označiti kad dođe taj dan.</p>
+        <p className="muted small">Termine je moguće označiti na dan učenja.</p>
       )}
 
       {(blocks.data ?? []).length > 0 && (
@@ -129,7 +138,7 @@ export default function DayPlan({ date, version, onChange, notify, open }) {
 
       <div className="modal-actions">
         <button className="btn btn-ghost" onClick={() => open('unavailability', { date })}>
-          ⊘ Zauzeto
+          ⊘ Dodaj zauzeće
         </button>
         {date > today && (
           <button className="btn" onClick={() => open('obligation', { dueDate: date })}>

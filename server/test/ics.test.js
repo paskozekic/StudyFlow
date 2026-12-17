@@ -114,8 +114,9 @@ test('uvoz: pregled, spremanje i ponovni uvoz bez duplikata', async () => {
   assert.deepEqual(
     preview.body.exams.map((e) => [e.course, e.title, e.effort_hours, e.imported]),
     [
-      ['Računalna forenzika', 'Međuispit', 12, false],
-      ['Paralelno programiranje', 'Završni ispit: Pismeni', 25, false],
+      // procjena po ECTS-u: samostalni rad (5 × 27,5 h bez nastave) × 25 % za kolokvij, 40 % za ispit
+      ['Računalna forenzika', 'Međuispit', 23.5, false],
+      ['Paralelno programiranje', 'Završni ispit: Pismeni', 31, false],
     ],
   );
 

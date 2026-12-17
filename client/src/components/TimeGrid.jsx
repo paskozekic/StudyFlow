@@ -16,6 +16,7 @@ export default function TimeGrid({
   windows,
   busyWindows = [],
   deadlines,
+  overLimit,
   onDayClick,
   onSessionClick,
   onBlockClick,
@@ -77,6 +78,11 @@ export default function TimeGrid({
         >
           <span className="muted small">{WEEKDAYS_SHORT[weekday(day)]}</span>
           <span className="day-number">{Number(day.slice(8))}</span>
+          {overLimit(day) && (
+            <span className="over-limit" title="Iznad dnevnog ograničenja" aria-label="Iznad dnevnog ograničenja">
+              ⚠
+            </span>
+          )}
         </button>
       ))}
 

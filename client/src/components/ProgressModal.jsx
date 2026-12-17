@@ -4,8 +4,8 @@ import { CourseDot, Loading } from './common.jsx';
 import Modal from './Modal.jsx';
 
 const STATE_LABELS = {
-  spreman: { text: 'Spreman', cls: 'tag-ok' },
-  'na-putu': { text: 'Na dobrom putu', cls: 'tag-info' },
+  spreman: { text: 'Pripremljeno', cls: 'tag-ok' },
+  'na-putu': { text: 'Prema planu', cls: 'tag-info' },
   'nedovoljno-vremena': { text: 'Nedovoljno vremena', cls: 'tag-warn' },
   proslo: { text: 'Rok je prošao', cls: '' },
 };
@@ -30,12 +30,12 @@ export default function ProgressModal({ version, onClose }) {
             </div>
             <div className={data.summary.at_risk ? 'stat stat-warn' : 'stat'}>
               <span className="stat-value">{data.summary.at_risk}</span>
-              <span className="muted small">u riziku</span>
+              <span className="muted small">bez dovoljno vremena</span>
             </div>
           </div>
 
           {data.items.length === 0 ? (
-            <p className="muted">Napredak će se prikazati kad dodaš obveze.</p>
+            <p className="muted">Napredak će biti prikazan nakon dodavanja obveza.</p>
           ) : (
             <>
               <div className="legend small">

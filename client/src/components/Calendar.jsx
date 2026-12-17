@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useApi } from '../useApi.js';
 import { WEEKDAYS_SHORT, addDays, formatDate, formatHours, mondayOf, timeOf, todayISO, weekday } from '../dates.js';
-import { ErrorMessage, activityOf } from './common.jsx';
+import { ErrorMessage, OverLimit, activityOf, isOverLimit } from './common.jsx';
 import DayPlan from './DayPlan.jsx';
 import TimeGrid from './TimeGrid.jsx';
 
@@ -72,6 +72,14 @@ export default function Calendar({ version, onDayClick, onChange, notify, open }
   const blocks = useApi(`/unavailability?from=${range.start}&to=${range.end}`, version);
   const windows = useApi('/availability', version);
   const busyWindows = useApi('/busy', version);
+  const profile = useApi('/profile', version);
+
+  const overLimit = (day) => {
+    const hours = (sessions.data ?? [])
+      .filter((s) => s.date === day && s.status !== 'missed')
+      .reduce((sum, s) => sum + s.hours, 0);
+    return isOverLimit(profile.data?.profile, day, hours);
+  };
 
   const changeView = (next) => {
     setView(next);
@@ -119,6 +127,7 @@ export default function Calendar({ version, onDayClick, onChange, notify, open }
       windows={windows.data ?? []}
       busyWindows={busyWindows.data ?? []}
       deadlines={deadlinesOf}
+      overLimit={overLimit}
       onBusyClick={() => open('unavailability')}
       onDayClick={onDayClick}
       onSessionClick={(session) => open('session', { session })}
@@ -165,11 +174,11 @@ export default function Calendar({ version, onDayClick, onChange, notify, open }
           <div>
             <strong>Uvezi svoj raspored s FER-a</strong>
             <span className="muted small">
-              Predavanja i labosi postaju zauzeto vrijeme, a ispiti obveze za koje StudyFlow slaže plan učenja.
+              Predavanja i laboratorijske vježbe postaju zauzeto vrijeme, a ispiti obveze za koje StudyFlow izrađuje plan učenja.
             </span>
           </div>
           <button className="btn btn-accent" onClick={() => open('import')}>
-            ⇩ Uvezi .ics
+            ⇩ Uvezi raspored
           </button>
         </div>
       )}
@@ -217,6 +226,7 @@ export default function Calendar({ version, onDayClick, onChange, notify, open }
                     <span className="muted small">{WEEKDAYS_SHORT[weekday(day)]}</span>
                     <span className="day-number">{Number(day.slice(8))}</span>
                     {hours > 0 && <span className="muted small">{formatHours(hours)}</span>}
+                    {overLimit(day) && <OverLimit />}
                   </span>
                   <span className="day-items">
                     {items.map((it) => (
